@@ -567,6 +567,7 @@ export function createVehicle(ground, spec = TRUCK) {
       if (gear > 0 && B > .08 && T < .05 && Math.abs(v) < .45 && !input.handbrake) { dirT += dt; if (dirT > .32) { setGear(-1); dirT = 0; } } else if (gear < 0 && T > .05 && B < .05 && v > -.6) setGear(1); else if (gear > 0) dirT = 0;
       if (gear < 0) { t = B; b = T; if (v > .7 && B > 0) { b = Math.max(b, B); t = 0; } }
     }
+    if (!engineOn && fuel <= 0) { t = 0; b = B; if (gear < 0 && autoG) setGear(1); dirT = 0; } // dry tank: the brake is only a brake and the throttle does nothing, so the truck stays put
     thr += (t - thr) * Math.min(1, dt * (t > thr ? 9 : 16)); if (thr < .004) thr = 0; brk += (b - brk) * Math.min(1, dt * 14); if (brk < .004) brk = 0; if (!engineOn) thr = 0;
     aid = tune.descent && range === 'low' && gear > 0 && t < .03 && b < .03 && v > 0 && m7 > .12 ? clamp(aid + (v > tune.descent ? .5 : -.8) * dt, 0, .5) : 0;
     // hill hold: the truck stays where the driver left it and lets go as drive torque arrives
