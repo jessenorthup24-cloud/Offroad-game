@@ -66,6 +66,15 @@ export const TRAILS = [
   { id:'dunes_run',  name:'Saffron Run',       biome:4, w:10, diff:3, pts:[[420,500],[510,590],[620,640],[740,720],[800,600],[720,500],[610,470],[500,420],[420,500]] },
 ];
 
+// Lost roads between regions. Carved after everything else, so the rest of the world does not move. at = where along the road it is broken (0..1).
+// gorge: { half: half span, deep, len: half length of the ravine, water }   notch: { h: height of the ridge the pass cuts through }
+export const LINKS = [
+  { id:'mill',  name:'Old Mill Road',  biome:0, w:7, diff:2, at:.50, gorge:{ half:14, deep:11, len:118, water:1.1 }, pts:[[-330,330],[-345,268],[-405,228],[-470,190],[-530,130],[-552,60],[-540,0],[-515,-55],[-560,-120]] },
+  { id:'dry',   name:'Dry Fork Road',  biome:1, w:9, diff:3, at:.42, gorge:{ half:17, deep:19, len:105 }, pts:[[305,-30],[350,20],[362,80],[340,150],[345,215],[375,290],[400,360],[424,430],[420,500]] },
+  { id:'miner', name:"Miner's Cut",    biome:2, w:9, diff:3, at:.50, notch:{ h:17 }, pts:[[130,-520],[165,-470],[205,-415],[255,-378],[330,-372],[385,-400],[430,-372],[470,-335],[520,-300]] },
+  { id:'ember', name:'Emberfall Pass', biome:3, w:9, diff:3, at:.70, notch:{ h:17 }, pts:[[-464,-72],[-425,-125],[-388,-185],[-380,-260],[-382,-335],[-372,-415],[-400,-490],[-396,-570],[-392,-640],[-362,-690],[-338,-740],[-285,-765],[-235,-772],[-190,-760]] },
+];
+
 // "Bulldog" — original fictional 4x4 expedition truck. Solid axles, coil links, 40-inch mud tyres. Both physics and art read this.
 export const TRUCK = {
   mass: 2750, com: [0, .30, .05],          // centre of mass relative to body origin

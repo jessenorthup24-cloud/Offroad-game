@@ -1,6 +1,6 @@
 // Progression: haul jobs, trail trials, lookouts, lost cargo, skill payouts, garage upgrades, save data. No rendering here.
-import { POIS, TRAILS, BIOMES } from './config.js'; import { clamp, mulberry } from './noise.js'; import { VEHICLES, vehicle } from './vehicles/index.js'; import { RESCUES, radioCall, spot } from './rescue.js';
-export const poi=id=>POIS.find(p=>p.id===id);
+import { POIS, TRAILS, LINKS, BIOMES } from './config.js'; import { SITES, PROJECTS, LOADS, OPENED, BONUS, GRAND, project, steps, isBuilt, builtCount, applyDepots } from './rebuild.js'; import { clamp, mulberry } from './noise.js'; import { VEHICLES, vehicle } from './vehicles/index.js'; import { RESCUES, radioCall, spot } from './rescue.js';
+export const poi=id=>POIS.find(p=>p.id===id)||SITES.find(p=>p.id===id);
 export const JOBS=[
   { id:'j1', title:'Saw blades',        from:'camp',   to:'sawmill', cargo:'crate',  kg:250, pay:900,  diff:1, text:'Light first run down the haul road. Keep it rolling through the wet stretch.' },
   { id:'j2', title:'Bog rations',       from:'sawmill',to:'bogcamp', cargo:'crate',  kg:320, pay:1500, diff:3, text:'The road turns to soup past the mill. Low range, lockers in, steady throttle.' },
@@ -25,11 +25,11 @@ export const HAULS=[
   { id:'h8', title:'Power for the wells',from:'mesa',  to:'geo',     cargo:'generator',kg:2600, pay:7800, diff:3, text:'The big set, right across the map. Two and a half tonnes that will push you downhill.' },
 ].map(j=>({...j,trailer:true}));
 export { RESCUES };
-const findJob=id=>JOBS.find(j=>j.id===id)||HAULS.find(j=>j.id===id)||RESCUES.find(j=>j.id===id);
+const findJob=id=>JOBS.find(j=>j.id===id)||HAULS.find(j=>j.id===id)||RESCUES.find(j=>j.id===id)||LOADS.find(j=>j.id===id)||OPENED.find(j=>j.id===id);
 // completed jobs needed before work of this difficulty is offered
 export const NEED=[0,0,0,2,5,9];
 // dollars a litre: the further from Base Camp, the dearer
-export const pumpPrice=p=>({camp:3,sawmill:3.4,geo:3.9,mesa:3.9,oasis:4.5,lodge:5})[p?.id]??3.9;
+export const pumpPrice=p=>({camp:3,sawmill:3.4,geo:3.9,mesa:3.9,oasis:4.5,lodge:5,bogcamp:4.2,arch:4.4,wreck:5.2,vent:4.8,lake:5.6})[p?.id]??3.9;
 export const UPGRADES=[
   { id:'tyres',      name:'Tyres',      tiers:['All-terrain','Mud-terrain','Competition mud','Sticky competition'], gain:'More bite in mud, snow and sand' },
   { id:'engine',     name:'Engine',     tiers:['Stock engine','Stage 1 tune','Stage 2 build','Race build'], gain:'More torque and power' },
@@ -42,13 +42,18 @@ export const PAINTS=[['Dune tan','#8a7650'],['Field olive','#4d5139'],['Glacier 
 export const PAINT0={kestrel:4,drover:1,dustback:2,ironhorn:6,behemoth:5,gila:7}; // factory colours
 const KEY='deeprut.save.v1';
 export class Game{
-  constructor(hooks){ this.h=hooks; this.s={cash:600,done:{},trials:{},towers:{},visited:{camp:1},crates:{},up:{tyres:0,engine:0,suspension:0,winch:0,lift:0},paint:0,vehicle:'bulldog',ups:{},paints:{},job:null,stats:{km:0},v:2,owned:{bulldog:1},jobs:0,pts:0,cans:1,fuels:{},hurt:{},radio:null,radioN:0}; let old=false; try{ const d=JSON.parse(localStorage.getItem(KEY)); if(d){ old=!d.v; Object.assign(this.s,d,{up:{...this.s.up,...d.up},stats:{...this.s.stats,...d.stats}}); } }catch{}
+  constructor(hooks){ this.h=hooks; this.s={cash:600,done:{},trials:{},towers:{},visited:{camp:1},crates:{},up:{tyres:0,engine:0,suspension:0,winch:0,lift:0},paint:0,vehicle:'bulldog',ups:{},paints:{},job:null,stats:{km:0},v:2,owned:{bulldog:1},jobs:0,pts:0,cans:1,fuels:{},hurt:{},radio:null,radioN:0,sites:{}}; let old=false; try{ const d=JSON.parse(localStorage.getItem(KEY)); if(d){ old=!d.v; Object.assign(this.s,d,{up:{...this.s.up,...d.up},stats:{...this.s.stats,...d.stats}}); } }catch{}
     if(old)this._convert();
     { const s=this.s; if(!s.ups.bulldog)s.ups.bulldog={...s.up}; if(s.paints.bulldog==null)s.paints.bulldog=s.paint; this.useVehicle(s.vehicle); }
-    this.job=null; this.trial=null; this.way=null; this.crates=[]; this.near=null; this.sk={air:0,tilt:0,wade:0,stuck:0,cool:0}; this._save=0; }
+    applyDepots(this.s); this.job=null; this.trial=null; this.way=null; this.crates=[]; this.near=null; this.sk={air:0,tilt:0,wade:0,stuck:0,cool:0}; this._save=0; }
   // saves from before trucks had to be earned: work already done still counts, parts come back as points, and you start in the Bulldog again
   _convert(){ const s=this.s; s.v=2; s.owned={bulldog:1}; s.vehicle='bulldog'; s.ups={}; s.up={tyres:0,engine:0,suspension:0,winch:0,lift:0}; s.paint=s.paints.bulldog??0; s.jobs=0; s.pts=0; for(const id in s.done){ const j=findJob(id); if(j){ s.jobs++; s.pts+=j.diff; } } s.fuels={}; s.hurt={}; s.fuel=1; this.converted=true; }
-  open(j){ return this.s.jobs>=NEED[j.diff]; }
+  // why a job cannot be taken yet, or '' if it can
+  why(j){ if(j.needs&&!isBuilt(this.s,j.needs))return `Needs ${project(j.needs).name}`; if(this.s.jobs<NEED[j.diff])return `Opens after ${NEED[j.diff]} jobs`; if(j.proj){ if(steps(this.s,j.proj)!==j.step)return 'Not yet'; if(this.job?.id!==j.id&&this.s.cash+(this.s.job?.paid||0)<j.cost)return `Materials cost $${j.cost.toLocaleString()}`; } return ''; }
+  open(j){ return !this.why(j); }
+  // every finished project raises all job pay a little, for good
+  get bonus(){ return 1+BONUS*builtCount(this.s); }
+  worth(j){ return Math.round(j.pay*(!j.radio&&this.s.done[j.id]?.6:1)*this.bonus/10)*10; }
   canBuy(v){ return !this.s.owned[v.id]&&this.s.jobs>=v.jobs&&this.s.cash>=v.price; }
   buyVehicle(id){ const v=vehicle(id); if(!this.canBuy(v))return false; this.s.cash-=v.price; this.s.owned[id]=1; this.s.fuels[id]=1; this.s.hurt[id]=0; this.save(); this.h.sound('cash'); return true; }
   get maxDiff(){ let d=1; for(let i=1;i<6;i++)if(this.s.jobs>=NEED[i])d=i; return d; }
@@ -56,8 +61,10 @@ export class Game{
   newRadio(){ this.s.radio=null; const r=this.radio(); this.save(); return r; }
   carrying(){ const j=this.job; return !!j&&(j.rescue?!!this.h.casualty?.()?.hooked:!!j.stage); }
   // pay-out shared by every kind of job. First time: as many points as the job is hard. Repeats: one point.
-  finish(j,n,why){ const s=this.s,first=j.radio||!s.done[j.id],pts=j.radio?1:first?j.diff:1,before=s.jobs; if(!j.radio)s.done[j.id]=(s.done[j.id]||0)+1; else s.radio=null; if(first)s.jobs++; s.pts+=pts; this.job=null; s.job=null; this.pay(n,why); const got=VEHICLES.filter(v=>v.jobs>before&&v.jobs<=s.jobs),harder=NEED.some((k,i)=>i>2&&k>before&&k<=s.jobs); this.h.jobDone(j,n,pts,got,harder); }
-  rescueDone(){ const j=this.job,c=this.h.casualty(); if(!j)return; const care=clamp(1-(c?.damage||0)*.8,.5,1),n=Math.round(j.pay*care*(j.radio||!this.s.done[j.id]?1:.6)/10)*10; this.h.released(); this.finish(j,n,j.state==='fuel'?'They are on their way':`${c?.name||'Truck'} brought in`); }
+  finish(j,n,why){ if(j.proj)return this.build(j); const s=this.s,first=j.radio||!s.done[j.id],pts=j.radio?1:first?j.diff:1,before=s.jobs; if(!j.radio)s.done[j.id]=(s.done[j.id]||0)+1; else s.radio=null; if(first)s.jobs++; s.pts+=pts; this.job=null; s.job=null; this.pay(n,why); const got=VEHICLES.filter(v=>v.jobs>before&&v.jobs<=s.jobs),harder=NEED.some((k,i)=>i>2&&k>before&&k<=s.jobs); this.h.jobDone(j,n,pts,got,harder); }
+  // a load reached its site: it counts as a job, pays in points, and the site moves on a step
+  build(j){ const s=this.s,p=project(j.proj),before=s.jobs; s.sites[p.id]=j.step+1; s.done[j.id]=1; s.jobs++; s.pts+=j.diff; this.job=null; s.job=null; const last=isBuilt(s,p.id),all=last&&builtCount(s)===PROJECTS.length; if(all)s.cash+=GRAND; applyDepots(s); _tr=null; this.save(); this.h.sound('cash'); const got=VEHICLES.filter(v=>v.jobs>before&&v.jobs<=s.jobs),harder=NEED.some((k,i)=>i>2&&k>before&&k<=s.jobs); this.h.built(p,j,last,all,got,harder); }
+  rescueDone(){ const j=this.job,c=this.h.casualty(); if(!j)return; const care=clamp(1-(c?.damage||0)*.8,.5,1),n=Math.round(this.worth(j)*care/10)*10; this.h.released(); this.finish(j,n,j.state==='fuel'?'They are on their way':`${c?.name||'Truck'} brought in`); }
   // each vehicle keeps its own upgrades and paint
   useVehicle(id){ const s=this.s; s.vehicle=id; s.up=s.ups[id]??={tyres:0,engine:0,suspension:0,winch:0,lift:0}; s.paint=s.paints[id]??PAINT0[id]??0; }
   setPaint(i){ this.s.paint=this.s.paints[this.s.vehicle]=i; this.save(); }
@@ -67,8 +74,8 @@ export class Game{
   // 15 lost supply crates, 3 per biome, placed deterministically off the trails
   placeCrates(terrain){ const r=mulberry(4242),w=[0,0,0,0,0]; for(const b of BIOMES){ let n=0,t=0; while(n<3&&t++<900){ const a=r()*6.283,d=70+r()*230,x=b.x+Math.cos(a)*d,z=b.z+Math.sin(a)*d; if(Math.max(Math.abs(x),Math.abs(z))>860)continue; terrain.biomeWeights(x,z,w); if(w[b.id]<.7||terrain.slopeAt(x,z)>.3||terrain.waterAt(x,z)>terrain.heightAt(x,z)-.2||terrain.trailAt(x,z)>.1)continue; if(this.crates.some(c=>Math.hypot(c.x-x,c.z-z)<120))continue; this.crates.push({id:b.key+n,x,z,biome:b.id}); n++; } } return this.crates; }
   target(){ if(this.job?.rescue&&!this.trial){ const j=this.job,c=this.h.casualty?.(),q=c||(this._sp??=spot(j)); if(j.state==='fuel'||!j.stage||!c)return {x:q.x,z:q.z,name:vehicle(j.veh).name,r:9}; if(!c.hooked){ return c.d>30?{x:c.x,z:c.z,name:c.name,r:9}:{x:c.hx,z:c.hz,name:c.tip,r:3}; } const p=poi(j.to); return {x:p.x,z:p.z,name:p.name,r:p.r}; } if(this.trial){ const c=this.trial.cps[this.trial.i]; return {x:c[0],z:c[1],name:`Gate ${this.trial.i+1}/${this.trial.cps.length}`,r:11}; } if(this.job){ const t=this.job.trailer&&this.job.stage&&this.h.trailer?.(); if(t&&t.exists&&!t.coupled)return {x:t.pos.x,z:t.pos.z,name:'Your trailer',r:5}; const p=poi(this.job.stage?this.job.to:this.job.from); return {x:p.x,z:p.z,name:p.name,r:p.r}; } return this.way; }
-  acceptJob(id){ const j=id==='radio'?this.radio():findJob(id); if(!this.open(j)&&!j.radio)return; if(this.job)this.dropJob(); this.job={...j,stage:0}; this._sp=null; this.s.job={id,stage:0,...(j.radio?{radio:j}:{})}; if(j.rescue){ this.trial=null; this.h.toast(`On our way: ${j.title}`); this.h.callOut(this.job); this.save(); return; } this.trial=null; this._ask=false; this.h.cargo(null,0); this.h.tow?.(null,0); this.h.toast(`Job taken: ${j.title}`); this.save(); }
-  dropJob(){ if(this.job?.rescue)this.h.released(true); this.job=null; this.s.job=null; this.h.cargo(null,0); this.h.tow?.(null,0); this.save(); }
+  acceptJob(id){ const j=id==='radio'?this.radio():findJob(id); if(!this.open(j)&&!j.radio)return; if(this.job)this.dropJob(); this.job={...j,stage:0}; this._sp=null; if(j.cost)this.s.cash-=j.cost; this.s.job={id,stage:0,...(j.radio?{radio:j}:{}),...(j.cost?{paid:j.cost}:{})}; if(j.rescue){ this.trial=null; this.h.toast(`On our way: ${j.title}`); this.h.callOut(this.job); this.save(); return; } this.trial=null; this._ask=false; this.h.cargo(null,0); this.h.tow?.(null,0); this.h.toast(`Job taken: ${j.title}`); this.save(); }
+  dropJob(){ if(this.job?.rescue)this.h.released(true); if(this.s.job?.paid){ this.s.cash+=this.s.job.paid; this.h.toast('Materials returned',this.s.job.paid); } this.job=null; this.s.job=null; this.h.cargo(null,0); this.h.tow?.(null,0); this.save(); }
   startTrial(id){ if(this.carrying()){ this.h.toast('Deliver or drop your load first'); return; } if(this.job?.rescue)this.dropJob(); this.h.unhitch?.(); this.h.freeFuel(true); const t=TRAILS.find(t=>t.id===id),pts=t.pts,loop=Math.hypot(pts[0][0]-pts.at(-1)[0],pts[0][1]-pts.at(-1)[1])<1; let L=0; for(let i=1;i<pts.length;i++)L+=Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]); L*=1.06; const v=[0,11,8.5,6.8,5,3.2][t.diff], gold=L/v; this.from=this.trial?this.from:this.h.where(); this.trial={t,cps:pts.slice(1),i:0,time:0,count:3.2,gold,silver:gold*1.35,bronze:gold*1.9,loop}; const a=pts[0],b=pts[1]; this.h.teleport(a[0],a[1],Math.atan2(-(b[0]-a[0]),-(b[1]-a[1]))); }
   endTrial(){ if(!this.trial)return; this.trial=null; this.h.freeFuel(false); if(this.from)this.h.teleport(...this.from); }
   buy(id){ const u=UPGRADES.find(u=>u.id===id),l=this.s.up[id]; if(l>=3||this.s.pts<COST[l])return false; this.s.pts-=COST[l]; this.s.up[id]++; this.save(); this.h.upgrade(this.s.up); this.h.sound('wrench'); return true; }
@@ -82,7 +89,7 @@ export class Game{
     for(const c of this.crates)if(!this.s.crates[c.id]&&Math.hypot(c.x-x,c.z-z)<3.4){ this.s.crates[c.id]=1; { const can=this.s.cans<2; if(can)this.s.cans++; this.pay(500,`Lost cargo recovered${can?' with a jerry can':''} (${Object.keys(this.s.crates).length}/15)`); } this.h.crate(c); }
     // job
     if(this.job?.rescue){ const j=this.job,c=this.h.casualty(); if(c){ if(!j.stage&&c.d<16){ j.stage=1; if(this.s.job)this.s.job.stage=1; this.h.found(j,c); this.save(); } else if(j.stage&&j.to){ const p=poi(j.to); if(Math.hypot(p.x-c.x,p.z-c.z)<p.r+5&&c.speed<.7&&sp<.8&&c.loose&&c.up)this.rescueDone(); } } }
-    else if(this.job){ const p=poi(this.job.stage?this.job.to:this.job.from),tj=this.job.trailer,tr=tj?this.h.trailer?.():null; if(Math.hypot(p.x-x,p.z-z)<p.r&&sp<.8){ if(tj&&!tr?.coupled){ if(!this._ask){ this._ask=true; this.h.toast(this.job.stage?'Your trailer is not hitched':'This load needs the trailer. Tap Get trailer'); } } else if(!this.job.stage){ this.job.stage=1; this._ask=false; this.s.job.stage=1; if(tj)this.h.tow(this.job.cargo,this.job.kg); else this.h.cargo(this.job.cargo,this.job.kg); this.h.toast(`Loaded: ${this.job.kg} kg for ${poi(this.job.to).name}`); this.h.sound('load'); this.save(); } else { const hl=tj?tr.health:1,care=Math.max(.6,1-st.damage*.5)*(.5+.5*hl),j=this.job,n=Math.round(j.pay*care*(this.s.done[j.id]?.6:1)/10)*10; if(tj)this.h.tow(null,0); else this.h.cargo(null,0); if(tj&&hl>.97)this.pay(Math.round(j.pay*.01)*10,'Clean haul'); this.finish(j,n,`${j.title} delivered`); } } }
+    else if(this.job){ const p=poi(this.job.stage?this.job.to:this.job.from),tj=this.job.trailer,tr=tj?this.h.trailer?.():null; if(Math.hypot(p.x-x,p.z-z)<p.r&&sp<.8){ if(tj&&!tr?.coupled){ if(!this._ask){ this._ask=true; this.h.toast(this.job.stage?'Your trailer is not hitched':'This load needs the trailer. Tap Get trailer'); } } else if(!this.job.stage){ this.job.stage=1; this._ask=false; this.s.job.stage=1; if(tj)this.h.tow(this.job.cargo,this.job.kg); else this.h.cargo(this.job.cargo,this.job.kg); this.h.toast(`Loaded: ${this.job.kg} kg for ${poi(this.job.to).name}`); this.h.sound('load'); this.save(); } else { const hl=tj?tr.health:1,care=Math.max(.6,1-st.damage*.5)*(.5+.5*hl),j=this.job,n=Math.round(this.worth(j)*care/10)*10; if(tj)this.h.tow(null,0); else this.h.cargo(null,0); if(tj&&hl>.97&&j.pay)this.pay(Math.round(j.pay*.01)*10,'Clean haul'); this.finish(j,n,`${j.title} delivered`); } } }
     // trial
     const T=this.trial; if(T){ if(T.count>0){ const o=Math.ceil(T.count); T.count-=dt; const n=Math.ceil(T.count); if(n!==o)this.h.count(Math.max(0,n)); } else { T.time+=dt; const c=T.cps[T.i]; if(Math.hypot(c[0]-x,c[1]-z)<11){ T.i++; this.h.sound('gate'); if(T.i>=T.cps.length){ const m=T.time<=T.gold?'Gold':T.time<=T.silver?'Silver':T.time<=T.bronze?'Bronze':'Finished',worth=x=>({Gold:1600,Silver:900,Bronze:500,Finished:200}[x]||0)*(.6+T.t.diff*.2)|0,b=this.s.trials[T.t.id],pay=worth(m)-worth(b?.medal); /* a better medal pays the difference, a repeat pays pocket money */ if(!b||T.time<b.time)this.s.trials[T.t.id]={time:T.time,medal:m}; this.trial=null; this.h.freeFuel(false); this.pay(pay>0?pay:worth(m)/8|0,`${T.t.name}: ${m}`); this.h.trialDone(T,m); } } } }
     this._skills(dt,st); }
@@ -99,7 +106,7 @@ export class Game{
 }
 
 export function spline(pts,step=3){ const o=[]; for(let i=0;i<pts.length-1;i++){ const a=pts[i-1]||pts[i],b=pts[i],c=pts[i+1],d=pts[i+2]||c,n=Math.max(2,Math.hypot(c[0]-b[0],c[1]-b[1])/step|0); for(let k=0;k<n;k++){ const t=k/n,u=t*t,w=u*t; o.push([0,1].map(j=>.5*(2*b[j]+(c[j]-a[j])*t+(2*a[j]-5*b[j]+4*c[j]-d[j])*u+(3*b[j]-a[j]-3*c[j]+d[j])*w))); } } o.push(pts.at(-1)); return o; }
-let _tr=null;
-export function nearestTrail(x,z,h){ _tr??=TRAILS.map(t=>spline(t.pts,4)); let b=null,bd=1e9; for(const p of _tr)for(let i=0;i<p.length-1;i++){ const d=(p[i][0]-x)**2+(p[i][1]-z)**2; if(d<bd){ bd=d; b=[p[i],p[i+1]]; } } const a=Math.atan2(-(b[1][0]-b[0][0]),-(b[1][1]-b[0][1])),e=Math.atan2(Math.sin(a-h),Math.cos(a-h)); return {x:b[0][0],z:b[0][1],h:Math.abs(e)>1.571?a+Math.PI:a}; } // keeps the way you were facing
+let _tr=null,_built=()=>false; export const useBuilt=f=>{ _built=f; _tr=null; };
+export function nearestTrail(x,z,h){ _tr??=[...TRAILS,...LINKS.filter(l=>_built(l.id))].map(t=>spline(t.pts,4)); let b=null,bd=1e9; for(const p of _tr)for(let i=0;i<p.length-1;i++){ const d=(p[i][0]-x)**2+(p[i][1]-z)**2; if(d<bd){ bd=d; b=[p[i],p[i+1]]; } } const a=Math.atan2(-(b[1][0]-b[0][0]),-(b[1][1]-b[0][1])),e=Math.atan2(Math.sin(a-h),Math.cos(a-h)); return {x:b[0][0],z:b[0][1],h:Math.abs(e)>1.571?a+Math.PI:a}; } // keeps the way you were facing
 
 export function reset(){ try{ localStorage.removeItem(KEY); }catch{} }

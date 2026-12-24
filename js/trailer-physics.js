@@ -15,6 +15,7 @@ export const TRAILER = {
 export const LOADS = {
   generator: { h: .74, size: [1.3, 1.4, 2.7], top: 1.62 }, sawlogs: { h: .52, size: [1.8, 1.1, 4.5], top: 1.05 }, digger: { h: .64, size: [1.5, 1.7, 3.1], top: 2.2 },
   pipes: { h: .40, size: [1.7, .8, 4.6], top: .78 }, tank: { h: .72, size: [1.5, 1.4, 3.1], top: 1.55 }, lumber: { h: .50, size: [1.9, .95, 4.1], top: 1.0 },
+  girders: { h: .36, size: [1.75, .72, 4.5], top: .74 },
 };
 const NS = 7, DA = .11;
 
