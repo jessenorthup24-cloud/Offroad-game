@@ -20,7 +20,7 @@ export const pwa = {
   async start(a) {
     app = a; this._buttons(); if (!can) return; try { sessionStorage.removeItem('deeprut.upd'); } catch { }
     sw.addEventListener('message', e => { const m = e.data || {}; if (m.type === 'progress') { this.progress = m; this._redraw(); } if (m.type === 'offline-ready') { const first = !this.offline; this.offline = true; this.progress = null; if (first && !this._had) app.hud?.toast('Saved for offline play'); this._redraw(); } });
-    this._had = !!sw.controller; this.offline = this._had;
+    this._had = !!sw.controller; sw.controller?.postMessage('heal');
     try { reg = await sw.register('./sw.js', { updateViaCache: 'none' }); lastCheck = Date.now(); if (reg.waiting && sw.controller) this._found(); const watch = w => w?.addEventListener('statechange', () => { if (w.state === 'installed' && sw.controller) this._found(); }); watch(reg.installing); reg.addEventListener('updatefound', () => watch(reg.installing)); navigator.storage?.persist?.().catch(() => { }); } catch (e) { console.warn('offline copy', e); }
     document.addEventListener('visibilitychange', () => { if (!document.hidden) this.check(); });
   },

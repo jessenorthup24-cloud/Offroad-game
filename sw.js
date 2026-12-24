@@ -23,7 +23,7 @@ self.addEventListener('activate', e => e.waitUntil((async () => {
   const c = await caches.open(CACHE), keep = new Set(Object.keys(FILES).map(key)); for (const r of await c.keys()) if (!keep.has(r.url)) await c.delete(r);
   await self.clients.claim(); await tell({ type: 'offline-ready', build: BUILD });
 })()));
-self.addEventListener('message', e => { if (e.data === 'apply') self.skipWaiting(); });
+self.addEventListener('message', e => { if (e.data === 'apply') self.skipWaiting(); if (e.data === 'heal') e.waitUntil(fill().then(() => tell({ type: 'offline-ready', build: BUILD }), () => tell({ type: 'incomplete' }))); }); // heal: other apps on the same github.io address can clear this cache
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url); if (e.request.method !== 'GET' || !(u.origin + u.pathname).startsWith(BASE)) return;
   let p = decodeURIComponent((u.origin + u.pathname).slice(BASE.length)); if (e.request.mode === 'navigate' && (p === '' || p === 'index.html')) p = 'index.html'; if (!Object.hasOwn(FILES, p)) return;
