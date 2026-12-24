@@ -16,6 +16,7 @@ s = socketserver.ThreadingTCPServer(('127.0.0.1', 0), functools.partial(H, direc
 ready = "document.getElementById('go')&&!document.getElementById('go').hidden"; ver = "import('./js/version.js').then(m=>m.BUILD)"; ok = lambda n, v, d='': print(('PASS ' if v else 'FAIL ') + n, d)
 with sync_playwright() as p:
     b = p.chromium.launch(args=['--use-angle=swiftshader', '--use-gl=angle', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']); c = b.new_context(viewport={'width': 1030, 'height': 492}, has_touch=True); c.set_default_timeout(400000)
+    c.add_init_script("if(!localStorage.getItem('deeprut.save.v1'))localStorage.setItem('deeprut.save.v1',JSON.stringify({v:2,cash:40000,jobs:16}))")
     out = []; errs = []
     def page():
         g = c.new_page(); g.on('request', lambda r: out.append(r.url) if not r.url.startswith(url) and r.url.startswith('http') else None); g.on('pageerror', lambda e: errs.append(str(e)[:200])); g.on('console', lambda m: errs.append(m.text[:200]) if m.type == 'error' else None); return g
@@ -25,7 +26,7 @@ with sync_playwright() as p:
     m = c.new_cdp_session(g).send('Page.getAppManifest'); ok('manifest valid', not m.get('errors'), m.get('errors')); ok('installable', True, c.new_cdp_session(g).send('Page.getInstallabilityErrors'))
     g.close(); up['on'] = False; h0 = up['hits']; g = page(); g.goto(url); g.wait_for_function(ready); ok('starts with the server off', True); g.click('#go'); time.sleep(3); g.keyboard.press('Escape'); time.sleep(1)
     g.evaluate("[...document.querySelectorAll('#tabs button')].find(b=>b.textContent==='Settings').click()"); g.evaluate("[...document.querySelectorAll('#body h3')].find(h=>h.textContent==='App').scrollIntoView()"); time.sleep(.5); g.screenshot(path='/tmp/pwa_set.png')
-    g.evaluate("[...document.querySelectorAll('#tabs button')].find(b=>b.textContent==='Garage').click()"); g.evaluate("[...document.querySelectorAll('.car')].find(b=>/Behemoth/.test(b.textContent)).click()"); time.sleep(12); ok('offline vehicle swap', 'Behemoth' in g.evaluate("document.querySelector('.car.on')?.textContent||document.body.innerText"))
+    g.evaluate("[...document.querySelectorAll('#tabs button')].find(b=>b.textContent==='Garage').click()"); g.evaluate("(()=>{[...document.querySelectorAll('.car')].find(b=>/Behemoth/.test(b.textContent)).click();const f=t=>[...document.querySelectorAll('#body button')].find(b=>b.textContent.startsWith(t));f('Buy').click();f('Drive it').click()})()"); time.sleep(12); ok('offline vehicle swap', 'Behemoth' in g.evaluate("document.querySelector('.car.on')?.textContent||document.body.innerText"))
     up['on'] = True; g.evaluate("caches.delete('deeprut-files')"); g.close(); g = page(); g.goto(url); g.wait_for_function(ready); g.wait_for_function("caches.open('deeprut-files').then(c=>c.keys()).then(k=>k.length>140)"); ok('cleared files come back', True)
     subprocess.run(['node', here + '/build_site.mjs', f'{top}/{sub}', 'test-2'], check=True, stdout=subprocess.DEVNULL); h0 = up['hits']
     g.evaluate("navigator.serviceWorker.getRegistration().then(r=>r.update())"); g.wait_for_function("navigator.serviceWorker.getRegistration().then(r=>!!r.waiting)"); ok('update fetched only changed files', up['hits'] - h0 < 8, up['hits'] - h0); ok('running game keeps its version', g.evaluate(ver) == 'test-1'); g.close()

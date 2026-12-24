@@ -40,6 +40,6 @@ export const SPEC = {
     shiftUp: [2300, 5950], shiftDown: [1350, 3000], shiftMax: 4700,
     brakeF: 2850, brakeR: 2050, handbrake: 3600, brakeLSD: 420, topSpeed: 35.0,
     steerRate: 2.2, steerReturn: 3.2, latLimit: 10,
-    aeroCdA: 2.4, winchPull: 42000, winchSpeed: .50, diffR: .160, tank: 66, fuelScale: 3.2, descent: 2.0,
+    aeroCdA: 2.4, winchPull: 42000, winchSpeed: .50, diffR: .160, tank: 66, fuelScale: 35, descent: 2.0,
   },
 };

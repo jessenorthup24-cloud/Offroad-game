@@ -74,7 +74,7 @@ export const TUNE = {
   brakeF: 4300, brakeR: 2900, handbrake: 5200, // N·m per wheel
   brakeLSD: 600,              // N·m, brake-based traction aid when a diff is unlocked
   topSpeed: 28.0,             // m/s, governor
-  fuelScale: 3, tank: 95,     // litres
+  fuelScale: 31.5, tank: 95,     // litres
   // steering
   steerRate: 1.55, steerReturn: 2.5, latLimit: 6.6, // rad/s, rad/s, m/s² that full lock may ask for at speed
   // misc
@@ -139,7 +139,7 @@ export function createVehicle(ground, spec = TRUCK) {
   const vslip = F4(), vlat = F4(), squash = F4(), ctX = F4(), ctY = F4(), ctZ = F4(), airT = F4(), stopF = F4();
   const wSurf = new Int32Array(NW).fill(2), wWet = F4(), wWater = F4().fill(-1e9), wasIn = new Uint8Array(NW);
   let steer = 0, steerV = 0, we = tune.idle / RPM, wd = 0, boost = 0, eload = 0, gear = 1, shiftT = 0, shiftWait = 0, range = 'high', awd = true, lockF = false, lockR = false, gmode = 'auto', pendingRange = null, cLock = !tune.fullTime;
-  let engineOn = true, crankT = 0, floodT = 0, fuel = 1, damage = 0, temp = .35, pressure = 1, hold = 1, dirT = 0, thr = 0, brk = 0, limited = 0, drvF = 0, accF = 0, vPrev = 0, airborneN = 0, waterDepth = 0, creepOff = true, aid = 0, wePrev = we;
+  let fuelOn = 1, towed = false, bog = 0, bogF = 0, peer = null, engineOn = true, crankT = 0, floodT = 0, fuel = 1, damage = 0, temp = .35, pressure = 1, hold = 1, dirT = 0, thr = 0, brk = 0, limited = 0, drvF = 0, accF = 0, vPrev = 0, airborneN = 0, waterDepth = 0, creepOff = true, aid = 0, wePrev = we;
   // rotation matrix (columns = local axes in world): X=(m0,m1,m2) Y=(m3,m4,m5) Z=(m6,m7,m8)
   let m0 = 1, m1 = 0, m2 = 0, m3 = 0, m4 = 1, m5 = 0, m6 = 0, m7 = 0, m8 = 1;
   const winch = { active: false, len: 0, ax: 0, ay: 0, az: 0, T: 0, reel: 0, obj: null };
@@ -409,7 +409,7 @@ export function createVehicle(ground, spec = TRUCK) {
       if (t > 0) { const want = tune.idle + 550 + t * (tune.redline - tune.idle); t = sat(t + .5 * sat(t * 5) * sat((want - rpm) / 900)) * sat(1 - (rpm - want) / 700); } // all-speed governor: the pedal asks for rpm as well as torque, so crawling is easy to meter
       Te = Math.max(gov, t * full); eload += (Te / Math.max(1, full) - eload) * DT * 14; Te -= fric + (thr < .02 && we > idle * 1.12 ? (we - idle) * tune.overrun : 0);                 // exhaust brake on the overrun
       const bt = Math.max(t, .02) * smooth(tune.spool[0], tune.spool[1], rpm); boost += (bt - boost) * DT * tune.lag * (bt > boost ? 1.4 + 2.6 * sat(rpm / 2600) : 5);
-      fuel = Math.max(0, fuel - DT * tune.fuelScale / tune.tank * (.00035 + .0125 * eload * rpm / 3000)); if (fuel <= 0) stall('fuel'); if (tune.canStall && we < idle * .55) stall('load');
+      fuel = Math.max(0, fuel - DT * tune.fuelScale / tune.tank * (.0009 + .0125 * eload * rpm / tune.redline) * fuelOn); if (fuel <= 0) stall('fuel'); if (tune.canStall && we < idle * .55) stall('load');
     } else { Te = -fric * 1.5; eload *= .98; boost *= .98; }
     // torque converter. wt = turbine speed in the engine's sense of rotation
     const wt = wd * dir; let Tp = 0, Tt = 0;
@@ -519,7 +519,7 @@ export function createVehicle(ground, spec = TRUCK) {
     const sp = Math.sqrt(vx * vx + vy * vy + vz * vz); moved += sp * DT; if (++patchAge >= 8 || moved > Math.max(.10, sp * .012)) samplePatches();
     fx = fy = fz = tx = ty = tz = lfx = lfy = lfz = ltx = lty = ltz = 0; aF.fill(0); aT.fill(0);
     const kp = tune.tyreK * lerp(.52, 1.48, pressure); for (let i = 0; i < NW; i++) tyre(i, kp);
-    suspension(); driveline(); body(); if (trees.length) trunks(); water(); winchForce(); tow();
+    suspension(); driveline(); body(); if (trees.length) trunks(); water(); winchForce(); tow(); if (exOn) external();
     const ad = -.6 * tune.aeroCdA * sp; fx += vx * ad; fy += vy * ad; fz += vz * ad;
     // chassis: world -> local, anisotropic mass (the axles ride along in X/Z only)
     const ax = (m0 * fx + m1 * fy + m2 * fz + lfx) / M, ay = (m3 * fx + m4 * fy + m5 * fz + lfy) / ms, az = (m6 * fx + m7 * fy + m8 * fz + lfz) / M;
@@ -537,8 +537,31 @@ export function createVehicle(ground, spec = TRUCK) {
     steerV += (clamp((target - steer) * 9, -rate, rate) - steerV) * Math.min(1, DT * 22); steer = clamp(steer + steerV * DT, -spec.steerMax, spec.steerMax);
   }
 
+  // ================================================================ a second truck in the same 480 Hz loop: recovery strap, winch line and bumping
+  const ex = new Float64Array(6); let exOn = false;                                                           // force and torque about the centre of mass, from the other body
+  function external() { fx += ex[0]; fy += ex[1]; fz += ex[2]; tx += ex[3]; ty += ex[4]; tz += ex[5]; ex.fill(0); if (bog > 0) { const s = Math.hypot(vx, vz), k = bogF * bog / (s + .06); fx -= vx * k; fz -= vz * k; bog = Math.max(0, bog - s * DT / 6); } }
+  const body_ = { // what the other truck may touch
+    at(l, o) { rot(); const x = l[0] - cx, y = l[1] - cy, z = l[2] - cz, rx = m0 * x + m3 * y + m6 * z, ry = m1 * x + m4 * y + m7 * z, rz = m2 * x + m5 * y + m8 * z; o[0] = px + rx; o[1] = py + ry; o[2] = pz + rz; o[3] = vx + wy * rz - wz * ry; o[4] = vy + wz * rx - wx * rz; o[5] = vz + wx * ry - wy * rx; return o; },
+    push(X, Y, Z, x, y, z) { const rx = x - px, ry = y - py, rz = z - pz; ex[0] += X; ex[1] += Y; ex[2] += Z; ex[3] += ry * Z - rz * Y; ex[4] += rz * X - rx * Z; ex[5] += rx * Y - ry * X; exOn = true; },
+    tick, finish(dt, k) { save(); ruts(dt); publish(k); }, spec, get mass() { return M; }, get x() { return px; }, get y() { return py; }, get z() { return pz; },
+  };
+  const A6 = new Float64Array(6), B6 = new Float64Array(6), rings = s => { const B = s.body, r = B.halfW, L = B.rear - B.front, n = Math.max(3, Math.round(L / (r * 1.5))), y = (B.bottom + B.hood) / 2; return Array.from({ length: n }, (_, i) => [0, y, B.front + r + (L - 2 * r) * i / (n - 1), r]); };
+  function link() {
+    const o = peer.body, st = peer.strap; if (!peer.rA) { peer.rA = rings(spec); peer.rB = rings(o.spec); }
+    if (st) { // elastic strap: only pulls
+      body_.at(st.a, A6); o.at(st.b, B6); const dx = B6[0] - A6[0], dy = B6[1] - A6[1], dz = B6[2] - A6[2], D = Math.hypot(dx, dy, dz) || 1e-6, rate = ((B6[3] - A6[3]) * dx + (B6[4] - A6[4]) * dy + (B6[5] - A6[5]) * dz) / D, T = D > st.len ? Math.min(150000, Math.max(0, st.k * (D - st.len) + st.c * rate)) : 0; st.T = T; st.D = D;
+      if (T > 0) { const k = T / D, g = k * (st.gain || 1); body_.push(dx * k, dy * k, dz * k, A6[0], A6[1], A6[2]); o.push(-dx * g, -dy * g, -dz * g, B6[0], B6[1], B6[2]); }
+    }
+    if (winch.active && winch.obj === peer) { // the winch is hooked to the other truck: the hook moves with it and feels the same pull
+      o.at(peer.winchAt, B6); winch.ax = B6[0]; winch.ay = B6[1]; winch.az = B6[2]; if (winch.T > 0) { const l = spec.winchMount; body_.at(l, A6); const dx = A6[0] - B6[0], dy = A6[1] - B6[1], dz = A6[2] - B6[2], D = Math.hypot(dx, dy, dz) || 1, k = winch.T / D; o.push(dx * k, dy * k, dz * k, B6[0], B6[1], B6[2]); }
+    }
+    if ((o.x - px) ** 2 + (o.z - pz) ** 2 < 100) for (const p of peer.rA) { body_.at(p, A6); for (const q of peer.rB) { o.at(q, B6); const dx = A6[0] - B6[0], dy = (A6[1] - B6[1]) * .6, dz = A6[2] - B6[2], D = Math.hypot(dx, dy, dz) || 1e-3, pen = p[3] + q[3] - D; if (pen <= 0) continue;
+      const nx = dx / D, nz = dz / D, vn = (A6[3] - B6[3]) * nx + (A6[5] - B6[5]) * nz, F = Math.max(0, Math.min(1.6e5, 2.2e5 * pen - 9000 * vn)), X = (A6[0] + B6[0]) / 2, Y = (A6[1] + B6[1]) / 2, Z = (A6[2] + B6[2]) / 2; body_.push(F * nx, 0, F * nz, X, Y, Z); o.push(-F * nx, 0, -F * nz, X, Y, Z); if (vn < -1.2 && impactCool <= 0) { impactCool = .3; emit('impact', { mag: -vn, x: X, y: Y, z: Z }); peer.hit = Math.max(peer.hit || 0, -vn); } } }
+  }
+
   // ================================================================ 60 Hz logic: pedals, gear selection, housekeeping
   function logic(dt) {
+    if (towed) { gear = 0; thr = 0; aid = 0; hold = 0; brk += (sat(input.brake || 0) - brk) * Math.min(1, dt * 14); temp += (.3 - temp) * dt * .01; return; } // no driver at the pedals but the one on the brake
     const v = speedLong(), T = sat(input.throttle || 0), B = sat(input.brake || 0), autoG = gmode === 'auto'; let t = T, b = B;
     if (autoG) { // the brake pedal at standstill selects reverse; the throttle returns to forward
       if (gear > 0 && B > .08 && T < .05 && Math.abs(v) < .45 && !input.handbrake) { dirT += dt; if (dirT > .32) { setGear(-1); dirT = 0; } } else if (gear < 0 && T > .05 && B < .05 && v > -.6) setGear(1); else if (gear > 0) dirT = 0;
@@ -570,12 +593,15 @@ export function createVehicle(ground, spec = TRUCK) {
   const good = new Float64Array(7 + NA * 2), save = () => { const a = good; a[0] = px; a[1] = py; a[2] = pz; a[3] = qx; a[4] = qy; a[5] = qz; a[6] = qw; for (let i = 0; i < NA; i++) { a[7 + i] = heave[i]; a[7 + NA + i] = phi[i]; } };
   function step(dt) {
     if (!(dt > 0)) return; acc = Math.min(acc + dt, .1);
-    while (acc >= DT) {
-      acc -= DT; logicT += DT; if (logicT >= 1 / 60 - 1e-9) { logic(logicT); logicT = 0; } substep();
+    while (acc >= DT) { acc -= DT; if (peer) { link(); tick(); peer.body.tick(); } else tick(); }
+    save(); ruts(dt); publish(acc / DT); if (trl) { trl.ruts(dt); trl.publish(acc / DT); } if (peer) peer.body.finish(dt, acc / DT);
+  }
+  function tick() {
+    {
+      logicT += DT; if (logicT >= 1 / 60 - 1e-9) { logic(logicT); logicT = 0; } substep();
       if (!(Math.abs(px + py + pz + qw + vx + vy + vz + wx + wy + wz + sumOf(heave) + sumOf(phi) + sumOf(om) + we + wd + steer) < 1e9) || trl && !trl.finite) { // NaN / Inf guard: back to the last good pose, at rest
         const a = good; px = a[0]; py = a[1] + .05; pz = a[2]; qx = a[3]; qy = a[4]; qz = a[5]; qw = a[6]; for (let i = 0; i < NA; i++) { heave[i] = a[7 + i]; phi[i] = a[7 + NA + i]; } if (!(Math.abs(steer) < 2)) steer = 0; we = tune.idle / RPM; zero(); v.faults++; if (trl) towBehind(); }
     }
-    save(); ruts(dt); publish(acc / DT); if (trl) { trl.ruts(dt); trl.publish(acc / DT); }
   }
   function zero() { vx = vy = vz = wx = wy = wz = wd = steerV = boost = accF = vPrev = eload = 0; for (const a of [hv, pv, om, sx, sy, bx, by, bz, zk, clog, cSkip, cHit]) a.fill(0); V0.fill(-1e9); patchAge = 1e9; wePrev = we; }
   // press ruts into the terrain once per frame
@@ -623,7 +649,9 @@ export function createVehicle(ground, spec = TRUCK) {
     releaseWinch() { winch.active = false; winch.obj = null; winch.T = 0; winch.reel = 0; state.winch.active = false; state.winch.tension = 0; state.winch.reeling = 0; },
     reset(x, z, heading = 0) { v.releaseWinch(); if (!engineOn) startEngine(); place(x, z, heading); },
     recover() { v.releaseWinch(); if (!engineOn) startEngine(); const flat = Math.hypot(m6, m8) > .25; place(state.pos.x, state.pos.z, flat ? Math.atan2(m6, m8) : Math.atan2(-m2, m0)); },
-    startEngine, stopEngine() { stall('key'); }, refuel(a = 1) { fuel = Math.min(1, fuel + a); },
+    startEngine, stopEngine() { stall('key'); }, refuel(a = 1) { v.setFuel(fuel + a); }, setFuel(f) { fuel = sat(+f || 0); state.fuel = fuel; }, burnFuel(b) { fuelOn = b ? 1 : 0; }, setDamage(d) { damage = sat(+d || 0); state.damage = damage; },
+    // a second truck: setPeer({body: other.body, strap: {a, b, len, k, c} | null, winchAt}) steps it together with this one
+    body: body_, setPeer(p) { if (winch.obj && winch.obj === peer) v.releaseWinch(); peer = p; }, get peer() { return peer; }, setTowed(b) { towed = !!b; if (!b && gear === 0) gear = 1; }, setBog(k, F = 0) { bog = sat(k); bogF = F; exOn = true; }, get bog() { return bog; },
     repair(a = 1) { damage = Math.max(0, damage - a); temp = Math.min(temp, .4); if (!engineOn) startEngine(); state.damage = damage; state.temp = temp; state.engineOn = engineOn; },
     on(e, fn) { (listeners[e] = listeners[e] || []).push(fn); return v; }, off(e, fn) { if (listeners[e]) listeners[e] = listeners[e].filter(f => f !== fn); },
     // for tests and debug overlays

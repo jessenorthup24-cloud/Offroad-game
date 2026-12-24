@@ -39,7 +39,7 @@ export const SPEC = {
     idle: 680, redline: 3900, engineI: .85, turbineI: .16, wheelI: 11.5, torque: 450, converterK: .0118, converterRatio: 1.9,
     curve: [[600, .66], [900, .86], [1200, .985], [1500, 1], [3200, .985], [3500, .87], [3900, .66]], na: .56, spool: [650, 1550], lag: .8,
     friction: [14, .08, .0004], shiftUp: [1500, 3250], shiftDown: [1000, 1450], shiftMax: 3600,
-    brakeF: 4700, brakeR: 2500, handbrake: 5200, brakeLSD: 420, topSpeed: 38.4, tank: 180, fuelScale: 3.2,
+    brakeF: 4700, brakeR: 2500, handbrake: 5200, brakeLSD: 420, topSpeed: 38.4, tank: 180, fuelScale: 51,
     steerRate: 1.10, steerReturn: 2.0, latLimit: 5.9, aeroCdA: 1.35, bellySoft: 260, diffR: .18, descent: 2.0,
   },
 };

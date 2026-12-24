@@ -41,7 +41,7 @@ export const SPEC = {
     idle: 700, redline: 2600, engineI: 3.2, turbineI: .55, wheelI: 30, torque: 900,
     curve: [[600, .64], [900, .84], [1200, .97], [1350, 1], [1700, 1], [2000, .90], [2300, .77], [2600, .62]], na: .52, spool: [850, 1600], lag: .22, friction: [48, .36, .0024],
     converterK: .031, converterRatio: 1.75, shiftUp: [1300, 2250], shiftDown: [950, 1300], shiftMax: 2550,
-    brakeF: 8600, brakeR: 6200, handbrake: 11000, brakeLSD: 1300, topSpeed: 26.1, fuelScale: 4.4, tank: 160, descent: 1.1,
+    brakeF: 8600, brakeR: 6200, handbrake: 11000, brakeLSD: 1300, topSpeed: 26.1, fuelScale: 56, tank: 160, descent: 1.1,
     steerRate: .95, steerReturn: 1.45, latLimit: 5.2,
     aeroCdA: 4.4, winchPull: 92000, winchSpeed: .30, winchK: 3.6e5, bellySoft: 220, bodyK: 1.0e6, damageScale: .55,
   },

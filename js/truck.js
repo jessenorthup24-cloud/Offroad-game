@@ -67,7 +67,7 @@ export async function createTruck(ctx, spec = TRUCK, design = BULLDOG, aoData = 
 
   // --- lights: one projected headlamp light on all tiers (two on ultra), always in the scene so materials never recompile at dusk
   const mk = () => { const s = new THREE.SpotLight(0xfff1dc, 0, 110, .86, .35, 1.2); s.map = beamCookie(); s.shadow.camera.near = .5; s.castShadow = false; group.add(s, s.target); return s; };
-  const beams = q.name === 'ultra' ? [mk(), mk()] : [mk()];
+  const beams = ctx.prop ? [] : q.name === 'ultra' ? [mk(), mk()] : [mk()];
   const lampState = { head: false, high: false, roof: false, hazard: false }; let blink = 0;
 
   // --- scratch objects (no per-frame allocation) ---------------------------------------------------------------------------------
@@ -85,7 +85,7 @@ export async function createTruck(ctx, spec = TRUCK, design = BULLDOG, aoData = 
   t.wash = amount => { const d = t.dirt; d.body = Math.max(0, d.body - amount); d.dust = Math.max(0, d.dust - amount * 1.4); for (let i = 0; i < NW; i++) d.tyre[i] = Math.max(0, d.tyre[i] - amount); };
   { const w = WPL && (design.wipers || BULLDOG.wipers); U.uWip.value.set(w.L[0], w.R[0], w.L[1], w.radius || .56); U.uWipS.value = w.sweep || 1.92; }
   t.setPaint = hex => { U.uPaint.value.set(hex); };
-  t.setLights = o => { Object.assign(lampState, o); }; ctx.truckLights = lampState; // fx.js draws beam haze from this
+  t.setLights = o => { Object.assign(lampState, o); }; if (!ctx.prop) ctx.truckLights = lampState; // fx.js draws beam haze from this
   t.damage = level => { t.dirt.scratch = .25 + .75 * clamp(level, 0, 1); };
   t.setCockpit = on => { t.cockpit = on; };
   let tyreW = 1; const recol = (k, hex) => { const at = mOpaque.geometry.attributes.aCol, col = new THREE.Color(hex), v = [col.r, col.g, col.b].map(s => Math.round(s ** (1 / 2.2) * 255) / 255); for (const i of recolour[k]) at.setXYZ(i, v[0], v[1], v[2]); at.needsUpdate = true; };
@@ -168,6 +168,6 @@ export async function createTruck(ctx, spec = TRUCK, design = BULLDOG, aoData = 
   }
   const rest = (await import('./mock.js')).mockVehicleState; t.setUpgrades({}); { const m = rest(spec); m.wheels.forEach((w, i) => w.hub.set((i & 1 ? .5 : -.5) * spec.track, spec.restHubY, AZ[i >> 1])); t.update(0, m, null); }
   // frees the geometry and textures of a vehicle that is being swapped out. Materials go last so the replacement can reuse their compiled programs.
-  t.dispose = () => { scene.remove(group); const M_ = new Set(); group.traverse(o => { o.geometry?.dispose(); if (o.material) M_.add(o.material); if (o.customDepthMaterial) M_.add(o.customDepthMaterial); if (o.isInstancedMesh) o.dispose(); }); for (const m of M_) m.dispose(); for (const x of [grime, mudn, tyre, atlas, beams[0].map]) x?.dispose(); };
+  t.dispose = () => { scene.remove(group); const M_ = new Set(); group.traverse(o => { o.geometry?.dispose(); if (o.material) M_.add(o.material); if (o.customDepthMaterial) M_.add(o.customDepthMaterial); if (o.isInstancedMesh) o.dispose(); }); for (const m of M_) m.dispose(); for (const x of [grime, mudn, tyre, atlas, beams[0]?.map]) x?.dispose(); };
   return t;
 }

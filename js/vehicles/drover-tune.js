@@ -12,7 +12,7 @@ export const TUNE_ = {
   curve: [[600, .60], [900, .77], [1200, .86], [1500, .95], [1900, 1], [2400, .99], [3000, .94], [3600, .86], [4000, .80], [4300, .55]],
   converterK: .0095, converterRatio: 1.72,
   gears: [5.00, 3.00, 1.97, 1.41, 1.09], reverse: 4.85, final: 3.54, low: 3.3, lowTop: 4,
-  shiftUp: [1850, 3750], shiftDown: [1150, 1750], shiftMax: 4000, topSpeed: 33, aeroCdA: 2.15, fuelScale: 2.2, tank: 100,
+  shiftUp: [1850, 3750], shiftDown: [1150, 1750], shiftMax: 4000, topSpeed: 33, aeroCdA: 2.15, fuelScale: 25, tank: 100,
   // permanent four-wheel drive
   fullTime: true, centreLSD: 850, brakeLSD: 520, diffR: .150, descent: 1.5,
   brakeF: 3300, brakeR: 2300, handbrake: 4300, steerRate: 1.25, steerReturn: 2.1, latLimit: 6.0,

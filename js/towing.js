@@ -20,7 +20,7 @@ export const Towing={
       if(this._behind()){ this._towed(); this.audio.event('hook'); this.hud.toast('Trailer hitched'); g.save(); } else this.hud.toast('No room behind the truck. Pull forward a little'); }finally{ this._hb=false; this._towChip(); } },
   // set the trailer down hitched, behind the truck. false = no space
   _behind(force){ const b=this.v.ball(),h=this.heading(),x=b.x,z=b.z,y=b.y; this.trl.remove(); let yaw=this._fit(x,z,h); if(yaw===null){ if(!force)return false; yaw=h; } this.trl.couple(b); this.trl.place(x,z,yaw,y); return true; },
-  _towed(){ const on=!!this.tow?.coupled; this.rig.setTow(on); this._towChip(); },
+  _towed(){ const on=!!this.tow?.coupled; this._wide=on; this.rig.setTow(on); this._towChip(); },
   towLoad(kind,kg){ if(!this.trl)return; this.trl.setLoad(kind,kg); },
   dropBeforeTrial(){ if(this.tow?.coupled){ this.trl.uncouple(); this._towed(); this.hud.toast('Trailer left where it stood'); } },
   _towChip(){ const g=this.game,t=this.tow,near=g.near&&(g.near.kind==='camp'||g.near.kind==='depot'),gap=t?.coupled?0:this.hitchGap(),show=!!(t?.coupled||gap<9||near); const l=t?.coupled?'Drop trailer':gap<5?'Hitch trailer':gap<9?'Back up to hitch':'Get trailer',k=l+show+!!t?.coupled; if(this._tc===k)return; this._tc=k; const e=$('cT'); e.hidden=!show; e.textContent=l; e.classList.toggle('on',!!t?.coupled); },
