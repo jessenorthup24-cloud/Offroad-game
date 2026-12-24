@@ -1,0 +1,33 @@
+<!doctype html><meta charset=utf-8><style>html,body{margin:0;overflow:hidden;background:#333}</style>
+<script type="importmap">{"imports":{"three":"../lib/three.module.min.js","three/addons/":"../lib/addons/"}}</script>
+<script type="module">
+import { boot } from './_boot.js'; import { createTerrain } from '../js/terrain.js'; import { Ground } from '../js/colliders.js'; import * as THREE from 'three';
+const Q=new URLSearchParams(location.search), c=boot({q:Q.get('q')||'high'}); const {renderer,scene,camera,uniforms}=c; window.c=c;
+// physically plausible stand-in sky so reflections and ambient are judged fairly
+const skyM=new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,uniforms:{s:uniforms.uSunDir},vertexShader:'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:`varying vec3 d;uniform vec3 s;void main(){vec3 v=normalize(d);float h=max(v.y,0.);vec3 c=mix(vec3(.62,.70,.78),vec3(.16,.30,.58),pow(h,.55));c=mix(c,vec3(.30,.28,.25),smoothstep(0.,-.06,v.y));float a=max(dot(v,s),0.);c+=vec3(1.,.85,.6)*(pow(a,8.)*.18+pow(a,900.)*18.);gl_FragColor=vec4(c,1.);
+#include <tonemapping_fragment>
+#include <colorspace_fragment>
+}`});
+const sky=new THREE.Mesh(new THREE.SphereGeometry(4500,32,16),skyM); sky.frustumCulled=false;
+function envm(){ const p=new THREE.PMREMGenerator(renderer),s2=new THREE.Scene(); const m=skyM.clone(); m.uniforms.s=uniforms.uSunDir; m.toneMapped=false; s2.add(new THREE.Mesh(new THREE.SphereGeometry(100,32,16),m)); scene.environment=p.fromScene(s2,0,.1,1000).texture; }
+const sunL=scene.children.find(o=>o.isDirectionalLight), hemi=scene.children.find(o=>o.isHemisphereLight); if(hemi)hemi.visible=false; scene.add(sky); scene.fog=new THREE.FogExp2(0x9fb0c0,.00042); renderer.toneMappingExposure=.95; renderer.shadowMap.enabled=false;
+window.setSun=(x,y,z)=>{ uniforms.uSunDir.value.set(x,y,z).normalize(); sunL.position.copy(uniforms.uSunDir.value).multiplyScalar(100); const e=uniforms.uSunDir.value.y; sunL.color.setRGB(1,.62+.36*Math.min(1,e*1.8),.35+.55*Math.min(1,e*1.6)); sunL.intensity=3.4; envm(); T?.rebakeSun(); };
+let T; const t0=performance.now(); T=window.T=await createTerrain(c,p=>{window.__p=p;}); window.loadMs=performance.now()-t0; setSun(-.55,.5,-.45); window.G=new Ground(T,{query(x,z,r,o){o.length=0;return o;}});
+const truck=new THREE.Vector3();
+// view(x,z,yawDeg,height,pitchDeg,fov): camera above ground looking along yaw (0 = north/-Z, 90 = east)
+window.view=(x,z,yaw=0,h=2,pitch=-6,fov=55,tx,tz)=>{ camera.fov=fov; camera.far=6000; camera.updateProjectionMatrix(); camera.position.set(x,T.heightAt(x,z)+h,z); const a=yaw*Math.PI/180,p=pitch*Math.PI/180; camera.lookAt(x+Math.sin(a)*Math.cos(p),camera.position.y+Math.sin(p),z-Math.cos(a)*Math.cos(p)); truck.set(tx??x,0,tz??z); return frame(1); };
+window.frame=n=>{ for(let i=0;i<n;i++){ uniforms.uTime.value+=.4; sky.position.copy(camera.position); uniforms.uTruck.value.copy(truck); T.update(camera,truck,.016); renderer.info.reset(); renderer.render(scene,camera); } return {tris:renderer.info.render.triangles,calls:renderer.info.render.calls,...T.stats(),err:renderer.getContext().getError()}; };
+window.THREE=THREE; view(0,30,20,2.2); window.__ready=1;
+</script>
+<script>
+// drive(x0,z0,x1,z1): roll four wheels along a line pressing ruts, like a 2.7 t truck
+window.drive=(x0,z0,x1,z1,sink=.4,ch=1)=>{ const L=Math.hypot(x1-x0,z1-z0),dx=(x1-x0)/L,dz=(z1-z0)/L,n=Math.ceil(L/.1); T.update(c.camera,{x:(x0+x1)/2,z:(z0+z1)/2},0); const o={}; const t=performance.now(); for(let i=0;i<=n;i++)for(const s of[-.87,.87]){ const x=x0+(x1-x0)*i/n-dz*s,z=z0+(z1-z0)*i/n+dx*s; T.sample(x,z,o); T.deform(x,z,.18,o.h-(o.h-o.firm)*sink,dx,dz,.7,ch); } return {ms:(performance.now()-t),calls:2*n+2,soft:o.h-o.firm,surf:o.surf}; };
+</script>
+<script>
+// GPU truth test: render (x, y, z) of the displaced mesh from above into a float target and compare with heightAt()
+window.verify=(x,z,half=30)=>{ const {renderer,scene}=c, TH=THREE; T.update(c.camera,{x,z},0); const cam=new TH.OrthographicCamera(-half,half,half,-half,1,900); cam.position.set(x,500,z); cam.up.set(0,0,-1); cam.lookAt(x,0,z); c.camera.position.set(x,T.heightAt(x,z)+3,z); cam.updateMatrixWorld(); const gy=T.heightAt(x,z)+2; T.update({projectionMatrix:cam.projectionMatrix,matrixWorldInverse:cam.matrixWorldInverse,far:6000,updateMatrixWorld(){},getWorldPosition:v=>v.set(x,gy,z)},{x,z},0);
+  const rt=new TH.WebGLRenderTarget(256,256,{type:TH.FloatType,minFilter:TH.NearestFilter,magFilter:TH.NearestFilter}); const m=new TH.MeshBasicMaterial(); const src=T.material.userData.shader; m.onBeforeCompile=s=>{ Object.assign(s.uniforms,src.uniforms); s.vertexShader=src.vertexShader.replace(/^#define.*$/gm,''); s.fragmentShader='varying highp vec3 vP;void main(){gl_FragColor=vec4(vP,1.);}'; }; const mesh=T.mesh.children[0],old=mesh.material; mesh.material=m; T.waterGroup.visible=false; const tm=renderer.toneMapping; renderer.toneMapping=0;
+  const F=T.debug.U.uFocus.value; cam.position.y=500; F.z=0; const sel=T.stats(); renderer.setRenderTarget(rt); renderer.setClearColor(0,0); renderer.clear(); renderer.render(scene,cam); const b=new Float32Array(256*256*4); renderer.readRenderTargetPixels(rt,0,0,256,256,b); renderer.setRenderTarget(null); mesh.material=old; T.waterGroup.visible=true; renderer.toneMapping=tm;
+  const e=[]; let wx=0,wz=0,w=0; for(let i=0;i<65536;i++){ if(b[i*4+3]<.5||Math.hypot(b[i*4]-x,b[i*4+2]-z)>half)continue; const d=Math.abs(b[i*4+1]-T.heightAt(b[i*4],b[i*4+2])); e.push(d); if(d>w){w=d;wx=b[i*4];wz=b[i*4+2];} } e.sort((a,b)=>a-b); return {n:e.length,mean:+(e.reduce((a,b)=>a+b,0)/e.length).toFixed(4),p95:+e[e.length*.95|0].toFixed(4),p99:+e[e.length*.99|0].toFixed(4),max:+w.toFixed(3),at:[wx|0,wz|0]}; };
+window.bench=()=>{ const o={}; let t=performance.now(); for(let i=0;i<20000;i++)T.sample(-330+(i%97)*.05,470+(i%53)*.05,o); const s=(performance.now()-t)/20; const U=[]; for(let i=0;i<60;i++){ const p={x:-330+i*.35,y:0,z:300}; c.camera.position.set(p.x-6,30,300); t=performance.now(); T.update(c.camera,p,.016); U.push(performance.now()-t); } U.sort((a,b)=>a-b); return {sample_us:s,update20ms_med:U[30],update20ms_max:U[59],stats:T.stats()}; };
+</script>

@@ -1,0 +1,17 @@
+// Start-up check that the ground really reaches the screen on this GPU. Phone drivers can reject a shader with no visible error,
+// so the terrain is drawn alone into a tiny target and read back; if it is missing the next simpler renderer is tried.
+import * as THREE from 'three';
+export const report={gpu:'',tier:'',ground:'',notes:[]};
+export function watchShaders(renderer){ const gl=renderer.getContext(),x=gl.getExtension('WEBGL_debug_renderer_info'); report.gpu=String(gl.getParameter(x?x.UNMASKED_RENDERER_WEBGL:gl.RENDERER));
+  renderer.debug.onShaderError=(g,p,v,f)=>{ const t=[g.getProgramInfoLog(p),g.getShaderInfoLog(v),g.getShaderInfoLog(f)].map(s=>(s||'').trim()).filter(Boolean).join(' | ').slice(0,400)||'rejected without a message'; const n=(g.getShaderSource(f).match(/SHADER_NAME (\S+)/)||[])[1]||'shader'; report.notes.push(n+': '+t); console.warn('shader rejected',n,t); }; }
+const bad=(r,m)=>{ const p=r.properties.get(m).currentProgram; return !p||p.diagnostics?.runnable===false; };
+export function checkGround(app){ const {renderer:r,scene,terrain,st}=app,S=48,rt=new THREE.WebGLRenderTarget(S,S),cam=new THREE.PerspectiveCamera(50,1,.5,400),px=new Uint8Array(S*S*4),gl=r.getContext(); const order=['full','cached','lite','basic'];
+  const vis=scene.children.map(o=>o.visible),bg=scene.background,old=new THREE.Color(),oa=r.getClearAlpha(),fog=scene.fog; r.getClearColor(old); cam.position.set(st.pos.x+1,st.pos.y+30,st.pos.z+9); cam.lookAt(st.pos); cam.updateMatrixWorld();
+  for(let i=order.indexOf(terrain.mode);i<4;i++){ if(terrain.mode!==order[i])terrain.setMode(order[i]); for(let k=0;k<8&&gl.getError();k++); terrain.update(cam,st.pos,0); r.shadowMap.needsUpdate=true; let hit=0,lit=0;
+    try{ scene.children.forEach(o=>{ if(!o.isLight&&o!==terrain.mesh)o.visible=hasLight(o); }); terrain.waterGroup.visible=false; scene.background=null; scene.fog=fog; r.setRenderTarget(rt); r.setClearColor(0xff00ff,0); r.clear(); r.render(scene,cam); r.readRenderTargetPixels(rt,0,0,S,S,px); }catch(e){ report.notes.push('ground test: '+e.message); }
+    const err=gl.getError(); r.setRenderTarget(null); for(let k=0;k<px.length;k+=4){ if(px[k+3]>8)hit++; if(px[k]+px[k+1]+px[k+2]>6)lit++; }
+    const n=S*S,ok=hit>n*.9&&lit>n*.5&&!bad(r,terrain.surface.material); report.ground=order[i]; report.notes.push(`${order[i]} ground: ${ok?'ok':'failed'} (${Math.round(hit/n*100)}% drawn, ${Math.round(lit/n*100)}% lit${err?', GL '+err:''})`); if(ok)break; }
+  scene.children.forEach((o,i)=>o.visible=vis[i]??o.visible); terrain.waterGroup.visible=true; scene.background=bg; r.setClearColor(old,oa); rt.dispose(); }
+const hasLight=o=>{ let f=false; o.traverseVisible(c=>f||=!!c.isLight); return f; };
+// after a real frame: anything else the driver refused gets a stock material, so nothing solid is invisible
+export function patchBroken(app){ const seen=new Map(); app.scene.traverse(o=>{ if(!o.isMesh||Array.isArray(o.material))return; const p=app.renderer.properties.get(o.material).currentProgram; if(p?.diagnostics?.runnable!==false)return; const w=o.material.name==='water'||o.parent===app.terrain.waterGroup; if(!seen.has(o.material))seen.set(o.material,w?new THREE.MeshStandardMaterial({color:0x1c2a28,roughness:.12,transparent:true,opacity:.86}):o.material.isMeshStandardMaterial&&!o.isInstancedMesh&&!o.geometry.isInstancedBufferGeometry?new THREE.MeshStandardMaterial({color:o.material.color,map:o.material.map,roughness:.85}):null); const m=seen.get(o.material); if(m)o.material=m; else o.visible=false; }); return seen.size; }

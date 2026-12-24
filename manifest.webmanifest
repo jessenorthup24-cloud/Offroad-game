@@ -1,0 +1,26 @@
+{
+  "id": "./",
+  "name": "Deeprut off-road",
+  "short_name": "Deeprut",
+  "description": "Drive six off-road trucks through mud, slickrock, snow, lava fields and dunes. Working suspension, lockers, winch, trailer and haul jobs. Plays offline.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "landscape",
+  "background_color": "#14120f",
+  "theme_color": "#14120f",
+  "lang": "en",
+  "categories": ["games", "simulation"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "screenshots": [
+    { "src": "icons/shot-1.jpg", "sizes": "1280x640", "type": "image/jpeg", "form_factor": "wide", "label": "Behemoth, the six-wheel big rig" },
+    { "src": "icons/shot-2.jpg", "sizes": "1280x640", "type": "image/jpeg", "label": "Canyon floor with the trailer on" },
+    { "src": "icons/shot-3.jpg", "sizes": "1280x640", "type": "image/jpeg", "label": "Ironhorn in the taiga at dusk" }
+  ]
+}

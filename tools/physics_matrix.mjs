@@ -1,0 +1,10 @@
+// Soft-ground difficulty map: metres covered in 15 s from a standing start (deepest sink). Rows = ground, columns = how it is driven.
+import { world, run, LAYER as L } from './physics_lib.mjs';
+const D = Math.PI / 180, cfg = {
+  'high 2WD street': [v => { v.setAWD(false); v.setTyrePressure(1); }, { throttle: 1 }], 'high AWD thr1': [() => {}, { throttle: 1 }], 'high AWD thr.5': [() => {}, { throttle: .5 }],
+  'low open thr.5': [v => v.setRange('low'), { throttle: .5 }], 'low lock thr.5': [v => { v.setRange('low'); v.setLocks(1, 1); }, { throttle: .5 }],
+  'low lock air thr.5': [v => { v.setRange('low'); v.setLocks(1, 1); v.setTyrePressure(.15); }, { throttle: .5 }], '+wiggle': [v => { v.setRange('low'); v.setLocks(1, 1); v.setTyrePressure(.15); }, (t, i) => { i.throttle = .5; i.steer = Math.sin(t * 5) * .5; }],
+  '+tyres3': [v => { v.setRange('low'); v.setLocks(1, 1); v.setTyrePressure(.15); v.upgrades.tyres = 3; v.applyUpgrades(); }, { throttle: .5 }] };
+const rows = [['mud .2 w.5', L.MUD, .2, .5, 0], ['mud .35 w.5', L.MUD, .35, .5, 0], ['mud .35 w1', L.MUD, .35, 1, 0], ['mud .6 w.5', L.MUD, .6, .5, 0], ['mud .6 w1', L.MUD, .6, 1, 0], ['mud .35 w.5 8deg', L.MUD, .35, .5, 8], ['mud .35 w1 8deg', L.MUD, .35, 1, 8], ['snow .4', L.SNOW, .4, 0, 0], ['snow .4 10deg', L.SNOW, .4, 0, 10], ['snow .4 15deg', L.SNOW, .4, 0, 15], ['sand .4', L.DUNE, .4, 0, 0], ['sand .4 15deg', L.DUNE, .4, 0, 15], ['sand .4 22deg', L.DUNE, .4, 0, 22], ['ash .3 15deg', L.ASH, .3, 0, 15], ['forest .08 20deg', L.FOREST, .08, .3, 20], ['dirt 30deg', L.DIRT, 0, 0, 30], ['rock 38deg', L.CLIFF, 0, 0, 38]];
+console.log(''.padEnd(18) + Object.keys(cfg).map(k => k.padStart(20)).join(''));
+for (const [n, layer, soft, wet, deg] of rows) console.log(n.padEnd(18) + Object.values(cfg).map(([set, ctl]) => { const v = world({ layer, soft, wet, f: (x, z) => -z * Math.tan(deg * D) }); set(v); v.reset(0, 0, 0); run(v, 1); let s = 0; run(v, 15, ctl, { onStep: () => s = Math.max(s, v.state.wheels[0].sink, v.state.wheels[2].sink) }); return `${(-v.state.pos.z).toFixed(1)} (${s.toFixed(2)})`.padStart(20); }).join(''));

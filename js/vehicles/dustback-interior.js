@@ -1,0 +1,76 @@
+// Dustback cabin: vinyl and rubber working cab. Bucket for the driver, two-person bench beside it, slab dash with a radio stack and an under-dash
+// cooler, wiper / lamp stalks on the column, long floor levers, storage shelf in the extension behind the seats.
+import * as THREE from 'three';
+import { v3 } from '../truck-geo.js';
+import { M, BONE as B } from '../truck-parts.js';
+import { X, sideX, screenZ, strokes, disc } from './dustback-parts.js';
+import { WIN_D, WIN_Q, REAR_WIN } from './dustback-body.js';
+
+export const WHEEL_C = [-.39, .735, -.262], WHEEL_TILT = -.46, DIAL = { rpm: [-.456, .806, -.464], spd: [-.324, .806, -.464], tilt: -.50 };
+
+// printed instrument: f 0..1 runs over 270 degrees clockwise from lower left, matching the needles in truck.js
+function gauge(O, c, r, n, sub, label, red, unit, lo) {
+  const d0 = O.detail; O.detail = Math.max(.55, d0);                                    // round, legible dials on every tier
+  O.at(c, [DIAL.tilt, 0, 0], g => {
+    g.use(X.radio).at([0, 0, -.001], null, q => disc(q, r + .002, lo ? 16 : 32)); g.use(M.alloyIn).lathe([[r + .005, -.004], [r + .005, .006], [r + .002, .009], [r, .003]], lo ? 28 : 32, { axis: 'z' });
+    for (let i = 0; i <= n * sub; i++) { const f = i / (n * sub), a = (135 - 270 * f) * Math.PI / 180, dx = -Math.sin(a), dy = Math.cos(a), big = i % sub === 0, r0 = r * (big ? .80 : .88), r1 = r * .95, w = big ? .0009 : .0005; if (lo && !big) continue; g.use(f >= red ? X.printRed : X.print); g.quad(g.vert(dx * r0 - dy * w, dy * r0 + dx * w, 0, 0, 0, 1, 0, 0, 0), g.vert(dx * r0 + dy * w, dy * r0 - dx * w, 0, 0, 0, 1, 0, 0, 0), g.vert(dx * r1 + dy * w, dy * r1 - dx * w, 0, 0, 0, 1, 0, 0, 0), g.vert(dx * r1 - dy * w, dy * r1 + dx * w, 0, 0, 0, 1, 0, 0, 0)); if (big) { g.use(X.print); strokes(g, label(i / sub), dx * r * .60, dy * r * .60, r * .155, .52, .15, .32); } }
+    if (!lo) { g.use(X.print); strokes(g, unit, 0, -r * .62, r * .115, .55, .14, .34); }
+  }); O.detail = d0;
+}
+const needle = (O, b, c, r) => O.rigid(b, () => O.at(c, [DIAL.tilt, 0, 0], g => { g.use(M.needle).hexa([[-.0015, -.010, .002], [.0015, -.010, .002], [-.0005, r * .84, .002], [.0005, r * .84, .002], [-.0015, -.010, .0035], [.0015, -.010, .0035], [-.0005, r * .84, .0035], [.0005, r * .84, .0035]], 0); g.use(M.knob).at([0, 0, .003], null, q => q.cyl(.006, .005, 12, { axis: 'z' })); }));
+
+export function interior(O, D) {
+  const lo = O.detail < .7;
+  // floor: ribbed rubber mats, tunnel, toe board
+  O.use(X.rubberMat).rbox(0, .024, .03, 1.60, .012, 1.22, 0); O.rbox(0, .10, .0, .37, .15, 1.16, .035); if (!lo) for (const s of [-1, 1]) for (let i = 0; i < 9; i++) O.rbox(s * (.27 + i * .055), .032, -.18, .018, .005, .52, .001);
+  O.hexa([[-.78, .02, -.59], [.78, .02, -.59], [-.78, .55, -.59], [.78, .55, -.59], [-.78, .02, -.40], [.78, .02, -.40], [-.78, .55, -.575], [.78, .55, -.575]], .004);
+  for (const s of [-1, 1]) O.use(X.dashTop).rbox(s * .785, .33, -.545, .070, .64, .115, .006);   // kick panels
+  // --- dash: flat padded top, square-edged fascia with a full-width grab rail in front of the passenger
+  const fr = []; for (let i = 0; i <= (lo ? 5 : 12); i++) { const x = -.775 + 1.55 * i / (lo ? 5 : 12); fr.push({ p: v3(x, 0, 0), x: v3(0, 0, 1), y: v3(0, 1, 0) }); }
+  O.use(X.dashTop).sweep([[-.585, .735], [-.585, .768], [-.52, .776], [-.415, .772], [-.392, .762], [-.386, .744], [-.402, .728]].reverse(), fr, { crease: 32 }); O.use(X.dashMid).sweep([[-.402, .730], [-.408, .722], [-.412, .585], [-.402, .570], [-.404, .552], [-.44, .535], [-.56, .50]].reverse(), fr, { crease: 32 });
+  // binnacle: a square-shouldered cowl
+  O.use(X.dashTop); const bw = .152, by = .764, bt = .880; O.sweep([[-bw, by], [-bw, bt - .022], [-bw + .022, bt], [bw - .022, bt], [bw, bt - .022], [bw, by]].map(p => [p[0] - .39, p[1]]), [[-.412, 0], [-.500, -.004], [-.560, -.020]].map(([z, d]) => ({ p: v3(0, d, z), x: v3(1, 0, 0), y: v3(0, 1, 0) })), { crease: 40 }); O.sweep([[bw - .010, by], [bw - .010, bt - .026], [bw - .028, bt - .010], [-bw + .028, bt - .010], [-bw + .010, bt - .026], [-bw + .010, by]].map(p => [p[0] - .39, p[1]]), [[-.412, 0], [-.52, -.006]].map(([z, d]) => ({ p: v3(0, d, z), x: v3(1, 0, 0), y: v3(0, 1, 0) })), { crease: 40 });
+  { const e = [[-bw + .005, by], [-bw + .005, bt - .024], [-bw + .025, bt - .005], [bw - .025, bt - .005], [bw - .005, bt - .024], [bw - .005, by]].map(p => [p[0] - .39, p[1], -.411]); O.tube(e, .0062, { seg: 6, f: .01 }); }
+  O.use(X.dashTop).rbox(-.39, .776, -.420, .300, .018, .022, .004);
+  O.use(X.radio).at([-.39, .806, -.470], [DIAL.tilt, 0, 0], g => g.prism([[-.145, -.092], [.145, -.092], [.145, .068], [-.145, .068]], .012, { r: .003, c: .01 }));
+  gauge(O, DIAL.rpm, .0530, 5, 5, i => i, .775, 'RPM', lo); gauge(O, DIAL.spd, .0530, 8, 4, i => i * 20, 2, 'KMH', lo); needle(O, B.NRPM, DIAL.rpm, .053); needle(O, B.NSPD, DIAL.spd, .053);
+  for (const [x, m] of [[-.420, X.amber], [-.390, X.printRed], [-.360, X.print]]) O.use(m).at([x, .756, -.446], [DIAL.tilt, 0, 0], g => g.rbox(0, 0, 0, .012, .004, .002, 0));
+  // --- centre stack: auxiliary gauges, switch panel, two-way radio, tape-era audio unit, under-dash cooler
+  O.at([.02, .650, -.402], [-.05, 0, 0], g => {
+    g.use(X.dashTop).rbox(0, 0, -.004, .255, .150, .018, .006); g.use(X.radio).rbox(0, .042, .008, .200, .050, .020, .004); g.rbox(0, -.030, .008, .200, .056, .022, .004); g.use(X.glassLo).rbox(-.022, .046, .0185, .092, .022, .002, 0); if (!lo) g.at([-.022, .046, .0200], null, q => strokes(q.use(X.amber), '27-185', 0, 0, .0125, .5, .15, .35));
+    g.use(M.knob); for (const x of [-.085, .085]) for (const y of [.042, -.030]) g.at([x, y, .018], null, q => q.lathe([[.0135, 0], [.0125, .014], [.010, .016], [0, .016]], 12, { axis: 'z', crease: 40 })); g.use(X.radio); for (let i = 0; i < 5; i++) g.rbox(-.050 + i * .025, -.048, .021, .018, .010, .006, .002); g.use(X.glassLo).rbox(0, -.022, .0200, .120, .016, .002, 0);
+  });
+  O.at([.02, .765, -.442], [DIAL.tilt * .6, 0, 0], g => { g.use(X.dashTop).rbox(0, .030, -.030, .230, .085, .062, .010); for (let i = -1; i <= 1; i++) { const d0 = g.detail; g.detail = Math.max(.55, d0); g.at([i * .070, .034, .0025], null, q => { q.use(X.glassLo); disc(q, .025, 18); q.use(M.alloyIn).lathe([[.0285, -.004], [.0285, .004], [.0265, .006], [.025, .002]], lo ? 18 : 20, { axis: 'z' }); q.use(X.print); for (let k = 0; k <= 4; k++) { const a = (60 - k * 30) * Math.PI / 180; q.quad(q.vert(-Math.sin(a) * .017 - .0008, Math.cos(a) * .017, .0008, 0, 0, 1, 0, 0, 0), q.vert(-Math.sin(a) * .017 + .0008, Math.cos(a) * .017, .0008, 0, 0, 1, 0, 0, 0), q.vert(-Math.sin(a) * .022 + .0008, Math.cos(a) * .022, .0008, 0, 0, 1, 0, 0, 0), q.vert(-Math.sin(a) * .022 - .0008, Math.cos(a) * .022, .0008, 0, 0, 1, 0, 0, 0)); } q.at([0, -.006, .0015], [0, 0, .35 - i * .35], k => k.use(M.needle).rbox(0, .011, 0, .0014, .024, .001, 0)); }); g.detail = d0; } });
+  D.at([.02, .592, -.4065], [-.10, 0, 0], g => g.quad(g.vert(-.105, -.030, 0, 0, 0, 1, .5, .56), g.vert(.105, -.030, 0, 0, 0, 1, 1, .56), g.vert(.105, .035, 0, 0, 0, 1, 1, .78), g.vert(-.105, .035, 0, 0, 0, 1, .5, .78)));
+  O.at([.02, .470, -.415], [.10, 0, 0], g => { g.use(X.radio).rbox(0, 0, -.03, .360, .105, .150, .012); g.use(M.knob); for (const x of [-.115, 0, .115]) { g.rbox(x, .012, .046, .098, .050, .006, .004); for (let i = -1; i <= 1; i++) g.rbox(x, .012 + i * .014, .050, .088, .004, .012, .001); } g.use(M.alloyIn); for (const x of [-.05, .05]) g.at([x, -.034, .046], null, q => q.cyl(.009, .012, 12, { axis: 'z' })); });
+  O.use(M.cage).tube([[.250, .690, -.400], [.262, .690, -.368], [.700, .690, -.368], [.712, .690, -.400]], .0115, { seg: 8, f: .02 }); O.use(X.dashTop).rbox(.480, .628, -.404, .430, .070, .012, .004); O.use(M.alloyIn).rbox(.480, .650, -.394, .050, .014, .010, .003);
+  for (const x of [-.690, .690]) O.at([x, .735, -.398], null, g => { g.use(M.knob).rbox(0, -.045, -.004, .098, .060, .016, .005); for (let i = -1; i <= 1; i++) g.rbox(0, -.045 + i * .016, .004, .086, .004, .014, .001); });
+  // handset on a coiled lead
+  O.use(X.radio).at([.190, .610, -.376], [.1, 0, .05], g => { g.rbox(0, 0, 0, .042, .072, .026, .008); g.use(M.knob).rbox(-.022, .008, 0, .006, .034, .014, .002); }); if (!lo) O.use(M.hose).tube(Array.from({ length: 44 }, (_, i) => { const t = i / 43, a = t * 50; return [.19 - .10 * t + .007 * Math.cos(a), .572 - .09 * Math.sin(t * Math.PI), -.372 + .007 * Math.sin(a)]; }), .0020, { seg: 3, f: 0 });
+  // --- steering: big thin two-spoke wheel, shrouded column, stalks both sides
+  const C = v3(...WHEEL_C), a = v3(0, Math.sin(-WHEEL_TILT), Math.cos(WHEEL_TILT)); const at = d => { const p = C.clone().addScaledVector(a, d); return [p.x, p.y, p.z]; };
+  O.use(X.dashTop).tube([at(-.34), at(-.055)], .034, { seg: 12, rad: t => .85 + .25 * t }); O.use(M.knob); { const p = at(-.085); O.tube([p, [p[0] - .10, p[1] + .006, p[2] + .008], [p[0] - .165, p[1] + .014, p[2] + .020]], .0060, { seg: 6, f: .04, rad: t => 1 + .5 * t }); O.tube([p, [p[0] + .10, p[1] + .004, p[2] + .008], [p[0] + .165, p[1] - .006, p[2] + .020]], .0060, { seg: 6, f: .04, rad: t => 1 + .5 * t }); }
+  O.rigid(B.WHEEL, () => O.at(WHEEL_C, [WHEEL_TILT, 0, 0], g => { const n = lo ? 28 : 40, R = .200; g.use(M.leather).tube(Array.from({ length: n }, (_, i) => { const q = i / n * 6.28319; return [R * Math.cos(q), R * Math.sin(q), 0]; }), .0128, { seg: lo ? 6 : 9, f: 0, closed: true });
+    for (const s of [-1, 1]) g.use(X.radio).hexa([[s * .040, -.040, -.040], [s * .194, -.030, -.004], [s * .040, .012, -.040], [s * .194, .002, -.004], [s * .040, -.040, -.022], [s * .194, -.030, .006], [s * .040, .012, -.022], [s * .194, .002, .006]], .004);
+    g.use(M.leather).panel([[-.074, -.052], [.074, -.052], [.060, .036], [-.060, .036]], (x, y, o) => o.set(x, y, -.010 - 1.4 * x * x - 1.2 * y * y), { hint: [0, 0, 1], r: .010, d: .040, c: .018, maxLen: .06, back: true }); }));
+  // --- seats: pleated vinyl. Driver's bucket, two-thirds bench for the crew
+  const pad = (g, w, h, d, bol, m, np) => g.use(m).panel([[-w / 2, 0], [w / 2, 0], [w / 2, h], [-w / 2, h]], (x, y, o) => { const e = Math.abs(x) / (w / 2), pl = e < .74 ? .0055 * Math.abs(Math.sin(x / w * Math.PI * np)) ** .6 : 0; o.set(x, y, d + bol * Math.max(0, e - .62) ** 1.5 * 3 + pl); }, { hint: [0, 0, 1], r: .026, d: .09, c: .045, maxLen: lo ? .4 : .18, tol: .0034, back: true });
+  const seat = (x, w, np, bol) => O.at([x, .245, .130], null, g => { g.use(M.cage).rbox(0, -.125, 0, w * .84, .16, .38, .010); g.at([0, .055, .235], [-Math.PI / 2 - .10, 0, 0], q => pad(q, w, .50, .055, bol, X.vinyl, np)); g.at([0, .105, .270], [-.17, 0, 0], q => pad(q, w * .97, .50, .02, bol, X.vinyl, np)); });
+  seat(-.39, .50, 7, .045); seat(.310, .78, 11, .018); for (const [x, z] of [[-.39, 0], [.150, 0], [.500, 0]]) { O.at([x, .885, .478], [-.12, 0, 0], g => pad(g, .25, .15, .012, .012, X.vinylDk, 1)); O.use(M.cage); for (const d of [-.05, .05]) O.tube([[x + d, .80, .470], [x + d, .91, .482]], .006, { seg: 6 }); }
+  O.use(M.strap); for (const [x, s] of [[-.39, -1], [.50, 1]]) O.tube([[x + s * .31, .96, .43], [x + s * .12, .80, .425], [x - s * .10, .40, .33], [x - s * .22, .30, .26]], .012, { seg: 4, f: .05 });
+  // shelf in the extension: tool roll, first-aid tin, folded blanket
+  O.use(X.dashTop).rbox(0, .36, .555, 1.44, .03, .13, .004); O.rbox(0, .19, .555, 1.44, .32, .12, .006); O.use(M.canvas).at([-.42, .432, .560], null, g => g.tube([[-.22, 0, 0], [-.20, 0, 0], [.20, 0, 0], [.22, 0, 0]], .055, { seg: 10, f: 0, rad: t => t < .02 || t > .98 ? .5 : 1 })); O.use(M.jackRed).rbox(.13, .430, .556, .26, .11, .10, .008); O.use(M.canvasDark).rbox(.50, .420, .556, .34, .09, .11, .025);
+  // --- door cards, pillar and roof trim
+  for (const s of [-1, 1]) { O.push(new THREE.Matrix4().makeScale(s, 1, 1));
+    O.use(X.metalIn).panel([[-.575, .02], [.630, .02], [.630, 1.325], [-.375, 1.325], [-.585, .76]].map(p => [...p, { c: 0 }]), (z, y, o) => o.set(sideX(z, y) - .046, y, z), { hint: [-1, 0, 0], r: .002, d: .012, wear: 0, holes: [WIN_Q, WIN_D].map(w => w.map(p => [p[0], p[1], { c: .04, r: .010, d: .026 }])), maxLen: .5, tol: .006, step: .3 });
+    O.use(X.vinylDk).panel([[-.52, .10], [.29, .10], [.29, .70], [-.52, .70]], (z, y, o) => o.set(sideX(z, Math.min(y, .55)) - .064, y, z), { hint: [-1, 0, 0], r: .008, d: .014, c: .03, maxLen: .5 }); O.use(X.vinyl).rbox(.775, .515, -.10, .070, .040, .36, .012); O.use(M.alloyIn).rbox(.796, .615, -.30, .012, .020, .10, .004); O.use(M.knob).at([.798, .420, -.32], [0, 0, Math.PI / 2], g => g.cyl(.022, .010, 14)); O.tube([[.792, .420, -.32], [.770, .445, -.27], [.752, .447, -.262]], .006, { seg: 6 });
+    O.use(M.knob).tube([[.700, 1.200, -.405], [.668, 1.188, -.395], [.690, .980, -.490], [.728, .955, -.505]], .010, { seg: 7, f: .025 }); O.use(M.cage).tube([[.660, 1.268, -.10], [.632, 1.250, -.08], [.632, 1.250, .10], [.660, 1.268, .12]], .009, { seg: 7, f: .02 }); O.pop(); }
+  O.use(M.headliner).panel([[-.68, -.375], [.68, -.375], [.68, .63], [-.68, .63]], (x, z, o) => o.set(x, 1.312 - .030 * (x / .7) ** 2, z), { hint: [0, -1, 0], r: .01, d: .02, c: .04 });
+  O.use(X.metalIn).panel([[-.755, .03], [.755, .03], [.690, 1.31], [-.690, 1.31]], (x, y, o) => o.set(x, y, .622), { hint: [0, 0, -1], r: .004, d: .01, holes: [REAR_WIN.map(p => [...p, { c: .04, r: .008, d: .02 }])] });
+  // screen pillars and header from inside
+  for (const s of [-1, 1]) O.use(X.metalIn).hexa([[s * .725, .775, screenZ(.72, .775) + .020], [s * .770, .775, screenZ(.72, .775) + .020], [s * .655, 1.285, screenZ(.66, 1.285) + .020], [s * .700, 1.285, screenZ(.66, 1.285) + .020], [s * .735, .775, screenZ(.72, .775) + .060], [s * .775, .775, screenZ(.72, .775) + .060], [s * .665, 1.285, screenZ(.66, 1.285) + .060], [s * .705, 1.285, screenZ(.66, 1.285) + .060]], .008); O.rbox(0, 1.290, screenZ(0, 1.29) + .050, 1.36, .036, .055, .012);
+  // mirror, visors, overhead shelf with a second set, levers, pedals
+  O.use(M.knob).at([0, 1.215, -.375], [.12, .20, 0], g => { g.rbox(0, 0, 0, .225, .058, .020, .008); g.use(M.mirror).rbox(0, 0, .0105, .208, .044, .002, 0); }); O.use(M.knob).tube([[0, 1.290, -.375], [0, 1.225, -.380]], .007, { seg: 6 }); O.use(X.vinylDk); for (const s of [-1, 1]) O.at([s * .38, 1.268, -.290], [.24, 0, 0], g => g.rbox(0, 0, 0, .40, .014, .14, .006));
+  O.use(M.cage).tube([[.035, .17, -.17], [.030, .38, -.205], [.030, .535, -.175]], .009, { seg: 8, f: .08 }); O.use(M.knob).at([.030, .550, -.172], null, g => g.lathe([[.010, -.02], [.021, -.006], [.024, .010], [.017, .024], [0, .028]], 14)); O.use(M.leather).at([.035, .175, -.17], null, g => g.lathe([[.075, -.01], [.055, .03], [.030, .055], [.010, .07]], 14)); O.use(M.cage).tube([[-.070, .17, -.09], [-.075, .345, -.125]], .008, { seg: 6 }); O.use(M.jackRed).at([-.075, .355, -.127], null, g => g.lathe([[.008, -.01], [.017, 0], [.017, .012], [0, .018]], 12)); O.use(M.knob).tube([[-.125, .19, .06], [-.125, .275, -.01], [-.125, .305, -.13]], .011, { seg: 8 });
+  O.use(M.alloyIn); for (const [x, w] of [[-.49, .055], [-.38, .075], [-.265, .05]]) { O.at([x, .155, -.405], [-.6, 0, 0], g => g.rbox(0, 0, 0, w, .075, .008, .003)); O.tube([[x, .155, -.415], [x, .33, -.50]], .006, { seg: 5 }); }
+}

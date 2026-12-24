@@ -1,0 +1,8 @@
+// Minimal test scene: import { boot } from './_boot.js'
+import * as THREE from 'three'; import { QUALITY } from '../js/config.js'; import { Assets } from '../js/assets.js';
+export function boot({q='high',light=true}={}){ const renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true}); renderer.setSize(innerWidth,innerHeight); renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap; renderer.toneMapping=THREE.ACESFilmicToneMapping; document.body.style.margin=0; document.body.appendChild(renderer.domElement);
+  const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera(50,innerWidth/innerHeight,.1,6000); const V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z);
+  const uniforms={uTime:{value:0},uWind:{value:new THREE.Vector2(.6,.3)},uSunDir:{value:V(.5,.6,.4).normalize()},uSunColor:{value:new THREE.Color(1,.95,.85)},uSkyColor:{value:new THREE.Color(.5,.65,.85)},uFogColor:{value:new THREE.Color(.7,.78,.86)},uFogDensity:{value:.0006},uWet:{value:0},uTruck:{value:V()}};
+  if(light){ scene.background=new THREE.Color(0x9fb4c8); scene.fog=new THREE.FogExp2(0xb0c0cf,.0006); const s=new THREE.DirectionalLight(0xfff0d8,3.2); s.position.set(50,60,40); s.castShadow=true; s.shadow.mapSize.set(2048,2048); const c=s.shadow.camera; c.left=c.bottom=-12;c.right=c.top=12;c.far=200; s.shadow.bias=-.0004; s.shadow.normalBias=.03; scene.add(s,s.target,new THREE.HemisphereLight(0xbcd2ea,0x6b5a45,1.1)); }
+  return { renderer,scene,camera,uniforms,q:QUALITY[q],assets:new Assets('../assets/'),THREE }; }
+export const head=`importmap: put <script type="importmap">{"imports":{"three":"../lib/three.module.min.js","three/addons/":"../lib/addons/"}}</script> in your test html`;
