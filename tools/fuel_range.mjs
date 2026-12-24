@@ -1,4 +1,4 @@
 // How far each truck gets on a tank: drives the main trails on the real map and measures the burn. node tools/fuel_range.mjs [id ...] ; TRAILER=digger:1900 to tow
 import { generateWorld } from '../js/terrain-gen.js'; import { execFileSync } from 'node:child_process';
-const ids = process.argv.slice(2).length ? process.argv.slice(2) : ['bulldog', 'drover', 'kestrel', 'dustback', 'ironhorn', 'behemoth'];
+const ids = process.argv.slice(2).length ? process.argv.slice(2) : ['bulldog', 'drover', 'kestrel', 'dustback', 'gila', 'ironhorn', 'behemoth'];
 for (const id of ids) { const row = []; for (const t of ['taiga_main', 'canyon_main', 'alpine_main', 'dunes_main', 'volc_main']) { const o = execFileSync('node', ['tools/physics_world.mjs', t], { env: { ...process.env, ...(id === 'bulldog' ? {} : { VEHICLE: id }) }, stdio: ['ignore', 'pipe', 'ignore'] }).toString(); const m = /burn ([\d.]+) per km/.exec(o); row.push(m ? +m[1] : NaN); } const a = row.reduce((x, y) => x + y) / row.length; console.log(id.padEnd(9), 'share of a tank per km', row.map(x => x.toFixed(3)).join(' '), 'mean', a.toFixed(3), 'range', (1 / a).toFixed(1), 'km'); }
