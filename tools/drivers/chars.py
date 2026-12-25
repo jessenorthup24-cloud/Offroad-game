@@ -101,8 +101,8 @@ def mxhelmet(H,a,W):
         for i in range(3):
             for q in ('foam','frame','rubber'): w=m==q; uv[w,i]=sw_uv(q)((p[t[w,i],2]*.9)%1,(p[t[w,i],1]*.9)%1).T if False else np.array(sw_uv(q)(.5,.5))
         U,ui=np.unique(uv.reshape(-1,2).round(6),axis=0,return_inverse=True); ui=ui.reshape(-1,3); B=np.zeros((len(p),len(RB)),np.float32); B[:,RI['head']]=1
-        for s in (1,-1): f=R(s,1,1); M.add(p*f/10+c,n*f,t if s>0 else t[:,::-1],ui if s>0 else ui[:,::-1],U,B,'helmet')
-    gb=e+R(0,.03,.33); W2,Ht=.83,.43
+        for s in (1,-1): f=R(s,1,1); M.add(p*f*.96/10+c,n*f,t if s>0 else t[:,::-1],ui if s>0 else ui[:,::-1],U,B,'helmet')
+    gb=e+R(0,.03,.33); W2,Ht=.80,.42
     def out(t): x=np.sign(np.cos(t))*abs(np.cos(t))**.60*W2; y=np.sign(np.sin(t))*abs(np.sin(t))**.68*Ht; y+=(.19*np.exp(-(x/.17)**2) if y<0 else -.03*(x/W2)**2); return x,y
     def gp(x,y,z=0.,k=1.): return gb+R(x*k,y*k,z-.42*(abs(x*k)/W2)**2.2-.05*(y/Ht)**2)
     M.patch(lambda u,v:gp(*out(u*T),z=.08-.46*v,k=1.0+.05*v),40,4,None,'head',tag='gear',two=True,uvf=sw_uv('foam')); M.patch(lambda u,v:(lambda q:gp(q[0]*v,q[1]*v,z=.10))(out(u*T)),40,6,None,'head',tag='gear',two=True,uvf=sw_uv('visor'))
@@ -113,7 +113,7 @@ def mxhelmet(H,a,W):
         return lo
     for s in (1,-1):
         a0=gp(s*W2*1.05,.0,.04)
-        def st(u,v,s=s,a0=a0): y=s*(1.36+(np.pi-1.36)*u); h=1.5+.3*u+(v-.5)*3.3; r=rad(y,h,.34)/10; q=c+R(np.sin(y)*r,h/10,np.cos(y)*r); w=min(1,u/.09); return (a0+R(0,(v-.5)*.38,0))*(1-w)+q*w
+        def st(u,v,s=s,a0=a0): y=s*(1.36+(np.pi-1.36)*u); h=.15+.2*u+(v-.5)*3.0; r=rad(y,h,.34)*.096; q=c+R(np.sin(y)*r,h*.096,np.cos(y)*r); w=min(1,u/.09); return (a0+R(0,(v-.5)*.38,0))*(1-w)+q*w
         M.patch(lambda u,v:st(u,v),26,4,None,'head',tag='gear',two=True,uvf=sw_uv('frame'))
         for k in (.18,.70): M.patch(lambda u,v:st(.10+.90*u,k+.12*v)+dirv(s*(1.36+1.7*u),0)*.012,24,1,None,'head',tag='gear',two=True,uvf=sw_uv('red'))
 # ---------------------------------------------------------------- pictures
