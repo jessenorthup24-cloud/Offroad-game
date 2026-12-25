@@ -60,12 +60,12 @@ class Mesh:
         if two: s.add(g,-smooth_normals(g,T),T[:,::-1],T[:,::-1],uv,B,tag)
 def rect_uv(uv,r): x,y,w,h=RECT[r]; return np.stack([(x+uv[:,0]*w)/2048,1-(y+(1-uv[:,1])*h)/1024],1)
 def sw_uv(name): x,y,w,h=RECT['sw']; i=SW[name][0]; return lambda u,v:((x+(i%4+.3+.4*u)*32)/2048,1-(y+(i//4+.3+.4*v)*32)/1024)
-from chars import CH,cap,hat_fedora,glasses,headset,helmet,textures,belt
+from chars import CH,cap,hat_fedora,glasses,headset,helmet,mxhelmet,textures,belt
 def build(cid):
     C=CH[cid]; v=shape(C['mix']); v,G=grip(v); mesh=Mesh(); Wr=np.zeros((NV,len(RB)),np.float32); [np.add.at(Wr.T,MAP[i],0) for i in ()]
     for j in range(len(BN)): Wr[:,MAP[j]]+=WD[:,j]
     kill=np.zeros(NV,bool); kill[13380:]=True; parts=[]
-    for kind,f,rect in [('outfit','outfit_'+C['outfit'],'outfit'),('shoes','shoes_'+C['shoes'],'shoes'),('eyes','eyes_low-poly','eyes')]:
+    for kind,f,rect in [('outfit','outfit_'+C['outfit'],'outfit'),('shoes','shoes_'+C['shoes'],'shoes'),('eyes','eyes_low-poly','eyes')][:2 if 'mxhelmet' in C['wear'] else 3]:
         m,a,p,r,w=proxy(f,v); 
         if 'deleteVerts' in a: kill[a['deleteVerts']]=True
         t,u=tris(a['faceSizes'],a['faceVerts'],a['faceUVs']); wb=(Wr[r]*w[:,:,None]).sum(1); wb=np.maximum(wb,0); wb/=wb.sum(1,keepdims=True); uv=a['uvs'].reshape(-1,2).astype(float)
@@ -76,11 +76,11 @@ def build(cid):
     ref=im('skin_young_caucasian_male.jpg'); c=uv[u].mean(1); px=ref[np.clip(((1-c[:,1])*2047).astype(int),0,2047),np.clip((c[:,0]*2047).astype(int),0,2047)]; red=(px[:,2]-px[:,1]>.36)&~((c[:,0]>.84)&(c[:,1]>.35)&(c[:,1]<.62)); t,u=t[~red],u[~red]; q=uv[u]; done=np.zeros(len(t),bool)
     for r,(a0,b0,a1,b1) in CROP.items():
         x=q[:,:,0]; y=1-q[:,:,1]; ok=(~done)&(x>=a0-.004).all(1)&(x<=a1+.004).all(1)&(y>=b0-.004).all(1)&(y<=b1+.004).all(1); done|=ok; uu=np.stack([(uv[:,0]-a0)/(a1-a0),1-((1-uv[:,1])-b0)/(b1-b0)],1); 
-        if ok.any(): parts.append((v,n,t[ok],u[ok],rect_uv(uu,r),Wr,'skin_'+r))
+        if ok.any(): parts.append((v,n,t[ok],u[ok],np.tile(np.array(sw_uv('foam')(.5,.5)),(len(uu),1)) if r=='face' and 'mxhelmet' in C['wear'] else rect_uv(uu,r),Wr,'skin_'+r))
     print(cid,'skin tris',len(t),'unplaced',int((~done).sum()),[ (p[6],len(p[2])) for p in parts])
     for p in parts: mesh.add(*p)
     H=dict(v=v,eye={s:joint(v,f'eye.{s}____head') for s in 'LR'},mesh=mesh,tri=t,C=C,body=v[:13380])
-    for k,a in C.get('wear',{}).items(): {'cap':cap,'fedora':hat_fedora,'glasses':glasses,'headset':headset,'helmet':helmet,'belt':belt}[k](H,a,Wr)
+    for k,a in C.get('wear',{}).items(): {'cap':cap,'fedora':hat_fedora,'glasses':glasses,'headset':headset,'helmet':helmet,'mxhelmet':mxhelmet,'belt':belt}[k](H,a,Wr)
     # everything to metres, facing -Z, origin between the hip joints
     J={}; jj=lambda n,e='head':joint(v,n+'____'+e); hipc=(jj('upperleg01.L')+jj('upperleg01.R'))/2; k=.1*C.get('scale',1); F=lambda p:(np.atleast_2d(p)-hipc)*k*np.array([-1,1,-1])
     J.update(hips=hipc,spine=jj('spine04'),chest=jj('spine02'),neck=jj('neck01'),head=jj('head'))

@@ -1,0 +1,6 @@
+// where do the triangles go? node test/thunderhead_prof.mjs [detail]
+import { Geo } from '../js/truck-geo.js'; import { buildAll } from '../js/truck-build.js'; import { DESIGN } from '../js/vehicles/thunderhead.js';
+const det = +(process.argv[2] || 1), N = +(process.argv[3] || 45), M = new Map(); Error.stackTraceLimit = 40;
+for (const f of ['panel', 'grid', 'tube', 'lathe', 'hexa', 'rim', 'sweep', 'bolt', 'tri']) { const o = Geo.prototype[f]; let depth = 0; Geo.prototype[f] = function (...a) { if (Geo.busy) return o.apply(this, a); Geo.busy = 1; const t = this.idx.length; const r = o.apply(this, a); Geo.busy = 0; const n = (this.idx.length - t) / 3; if (n) { const l = new Error().stack.split('\n').filter(q => /thunderhead-|gila/.test(q)).slice(0, 1).map(q => q.replace(/.*vehicles\//, '').replace(/\).*/, '')).join(' < '), k = f + ' ' + l; const e = M.get(k) || [0, 0]; e[0] += n; e[1]++; M.set(k, e); } return r; }; }
+const G = buildAll(det, DESIGN); console.log(Object.entries(G).map(([k, g]) => k + ' ' + g.tris).join('  ')); const F = {}; for (const [k, e] of M) { const f = k.split(' ')[1]?.split(':')[0]; F[f] = (F[f] || 0) + e[0]; } console.log(F);
+for (const [k, e] of [...M].sort((a, b) => b[1][0] - a[1][0]).slice(0, N)) console.log(String(e[0]).padStart(6), String(e[1]).padStart(4), k);

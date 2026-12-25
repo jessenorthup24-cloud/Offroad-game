@@ -1,0 +1,4 @@
+// triangles per source line: node test/javelina_count.mjs [detail]
+import { Geo } from '../js/truck-geo.js'; import { buildAll } from '../js/truck-build.js'; import { DESIGN } from '../js/vehicles/javelina.js';
+const by = new Map(); let depth = 0; for (const m of ['panel', 'hexa', 'lathe', 'tube', 'sweep', 'grid', 'bolt']) { const f = Geo.prototype[m]; Geo.prototype[m] = function (...a) { if (depth) return f.apply(this, a); depth++; const n = this.tris; const r = f.apply(this, a); depth--; const s = new Error().stack.split('\n').find(l => /javelina-(body|chassis|cockpit|wheel|parts)/.test(l) && !/parts/.test(l)) || '?'; const k = (s.match(/javelina-\w+\.js:\d+/) || ['?'])[0]; by.set(k, (by.get(k) || 0) + this.tris - n); return r; }; }
+const G = buildAll(+(process.argv[2] || 1), DESIGN); console.log(Object.entries(G).map(([k, g]) => k + ' ' + g.tris).join('  ')); console.log([...by].sort((a, b) => b[1] - a[1]).slice(0, 34).map(([k, v]) => k + ' ' + v).join('\n'));

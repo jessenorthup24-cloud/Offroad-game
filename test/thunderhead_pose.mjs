@@ -1,0 +1,14 @@
+// suspension geometry through its travel: damper lengths, rod engagement, clearances. node test/thunderhead_pose.mjs
+import * as THREE from 'three'; import { rig } from '../js/vehicles/thunderhead-rig.js'; import { BN, HP } from '../js/vehicles/thunderhead-parts.js'; import { FD, RD, HARD } from '../js/vehicles/thunderhead-chassis.js'; import { SPEC, ZF, ZR, HT, Y } from '../js/vehicles/thunderhead-spec.js'; import { BONE as B } from '../js/truck-parts.js';
+const V = THREE.Vector3, M4 = THREE.Matrix4, Q = THREE.Quaternion, a = new V(), bone = Array.from({ length: 40 }, () => new M4());
+const about = (out, p, q) => { out.makeRotationFromQuaternion(q); a.copy(p).applyQuaternion(q); return out.setPosition(p.x - a.x, p.y - a.y, p.z - a.z); };
+const Xp = new V(1, 0, 0), x = new V(), y = new V(), z = new V(), bx = new V(), by = new V(), bz = new V(), A = new M4(), C = new M4();
+const link = (out, A0, B0, A1, B1, keep) => { const k0 = keep || Xp; bx.subVectors(B0, A0).normalize(); x.subVectors(B1, A1).normalize(); bz.crossVectors(bx, k0).normalize(); by.crossVectors(bz, bx); z.crossVectors(x, k0).normalize(); y.crossVectors(z, x); A.makeBasis(x, y, z); C.makeBasis(bx, by, bz).transpose(); out.multiplyMatrices(A, C); bx.copy(A0).applyMatrix4(out); return out.setPosition(A1.x - bx.x, A1.y - bx.y, A1.z - bx.z); };
+const up = rig({ THREE, B, bone, about, link }), W = [0, 1, 2, 3].map(i => ({ hub: new V((i & 1 ? 1 : -1) * HT, Y, i > 1 ? ZR : ZF), steer: 0, spin: 0 }));
+const D = [['coilF', FD.coil, 'LA', 'CB', 'CR', 1], ['bypF', FD.byp, 'LA', 'BP', null, 1], ['coilR', RD.coil, 'TA', 'CB', 'CR', 3], ['bypR', RD.byp, 'TA', 'BP', null, 3]];
+for (const [n, dy, st] of [['rest', 0, 0], ['bump', SPEC.bump - .02, 0], ['droop', -SPEC.droop, 0], ['lock', 0, .58], ['bump+lock', .36, .58], ['droop+lock', -.28, .58]]) {
+  W.forEach((w, i) => { w.hub.y = Y + dy; w.steer = i < 2 ? st : 0; }); up(0, { engineOn: false }, W); let o = n.padEnd(12);
+  for (const [k, d, arm, , , i] of D) { const T = new V(...HP[k].top), E = new V(...HP[k].bot).applyMatrix4(bone[BN[arm][1]]), L = T.distanceTo(E), top = L - d.rl; o += ` ${k} L${L.toFixed(3)} body-gap ${(L - d.b).toFixed(3)} rodtop ${top.toFixed(3)} in ${(d.b - top).toFixed(3)} |`; }
+  const s = m => { const e = m.elements; return Math.hypot(e[0], e[1], e[2]).toFixed(3); }; o += ` armstretch ${s(bone[BN.LA[1]])} ${s(bone[BN.UA[1]])} rack ${bone[BN.RACK].elements[12].toFixed(3)}`; console.log(o); }
+// identity at rest
+W.forEach(w => { w.hub.y = Y; w.steer = 0; }); up(0, { engineOn: false }, W); let bad = 0; bone.forEach((m, i) => { const e = m.elements; const d = Math.max(...e.map((v, k) => Math.abs(v - (k % 5 ? 0 : 1)))); if (d > 1e-6) { bad++; console.log('bone', i, 'moves at rest by', d); } }); console.log('bones off at rest', bad);

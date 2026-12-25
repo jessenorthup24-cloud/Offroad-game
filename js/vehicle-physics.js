@@ -100,6 +100,17 @@ export const TUNE = {
   bogieStiff: .22,            // walking bogie: how much of the spring rate still resists one rear axle rising against the other
   bogieTravel: .12,           // m of extra wheel travel the bogie allows each way
   portal: 0,                  // m the axle housings sit above the hub line (portal gears)
+  // ---- things you sit on (spec.bike = two wheels in line, spec.ride = a rider who moves about)
+  scrub: 1,                   // share of the sliding damping of a tyre; light wheels need less
+  balance: 8, leanMax: .92,   // 1/s stiffness of the rider's balance, rad of lean he will use
+  wheelie: .42,               // rad of nose-up over the ground at which he closes the throttle
+  stoppie: .24,               // rad of nose-down at which he lets go of the front brake
+  steerMin: .035,             // rad of steering always left at speed, on top of latLimit
+  slipMax: 0,                 // m/s of wheelspin the rider allows before he rolls the throttle off (0 = never)
+  caster: 0, yawHelp: 0,      // share of a slide the front wheel steers into by itself, and 1/s of yaw he holds with his body
+  airTrim: 0,                 // 1/s^2, how hard the rider trims the pitch in the air. Throttle lifts the nose, brake drops it
+  crashStop: 0,               // m/s lost within a tenth of a second that throws a bike down (0 = off)
+  crash: 7.5,                 // m/s into something solid that throws a bike down
   diffR: .175,                // m, radius of the differential housings
   descent: 1.8,               // m/s, low-range hill-descent control with feet off the pedals (0 = off)
 };
@@ -122,9 +133,11 @@ export function bodyPoints(B) {
 
 const TAU_ = Math.PI * 2;
 export function createVehicle(ground, spec = TRUCK) {
-  const tune = { ...TUNE, ...(spec.tune || {}) }; tune.gears = tune.gears.slice(); const G = WORLD.gravity, DT = 1 / tune.hz;
+  const tune = { ...TUNE, ...(spec.tune || {}) }; if (spec.mass < 1500 && !spec.tune?.bodyK) tune.bodyK *= Math.sqrt(spec.mass / 2200); tune.gears = tune.gears.slice(); const G = WORLD.gravity, DT = 1 / tune.hz;
   const terr = ground.terrain;
   const R0 = spec.tyreR, W = spec.tyreW, HT = spec.track / 2, ZA = spec.axleZ || [spec.frontZ, spec.rearZ], NA = ZA.length, NW = NA * 2, WB = spec.wheelbase, bogie = NA > 2, rearSteer = spec.rearSteer || 0, WBs = rearSteer && NA > 2 ? ZA[1] - ZA[0] : WB, LW = W * .34;
+  const bike = !!spec.bike, ind = spec.ind || [], light = spec.mass < 1500, mE = light ? spec.mass / 2200 : 1, kB = light ? Math.sqrt(mE) : 1, mP = light ? (spec.axleMass + 2 * spec.wheelMass) * .6 : 130, K3 = 3e6 * kB, kU = light ? Math.max(.05, Math.min(1, (spec.axleMass + 2 * spec.wheelMass) / 250)) : 1; // ind: axles that are independent, so the wheels keep their camber; light: contact stiffness follows the weight
+  const kT = light ? Math.min(1, W * R0 * R0 / .0936) : 1, own = !spec.rwd, spool = bike || spec.spool;
 
   // ================================================================ state
   // mass properties (cargo changes them)
@@ -140,7 +153,7 @@ export function createVehicle(ground, spec = TRUCK) {
   const zk = F4(), V0 = F4(), clog = F4(), Fz = F4();              // sinkage, undisturbed surface height, lug clogging, load
   const vslip = F4(), vlat = F4(), squash = F4(), ctX = F4(), ctY = F4(), ctZ = F4(), airT = F4(), stopF = F4();
   const wSurf = new Int32Array(NW).fill(2), wWet = F4(), wWater = F4().fill(-1e9), wasIn = new Uint8Array(NW);
-  let rs2 = 0, steer = 0, steerV = 0, we = tune.idle / RPM, wd = 0, boost = 0, eload = 0, gear = 1, shiftT = 0, shiftWait = 0, range = 'high', awd = true, lockF = false, lockR = false, gmode = 'auto', pendingRange = null, cLock = !tune.fullTime;
+  let rs2 = 0, steer = 0, steerV = 0, we = tune.idle / RPM, wd = 0, boost = 0, eload = 0, gear = 1, shiftT = 0, shiftWait = 0, range = 'high', awd = own, lockF = bike, lockR = !!spool, down = 0, downT = 0, lift = 0, cutT = 1, cutB = 1, leanT = 0, gmode = 'auto', pendingRange = null, cLock = !tune.fullTime;
   let fuelOn = 1, towed = false, bog = 0, bogF = 0, peer = null, engineOn = true, crankT = 0, floodT = 0, fuel = 1, damage = 0, temp = .35, pressure = 1, hold = 1, dirT = 0, thr = 0, brk = 0, limited = 0, drvF = 0, accF = 0, vPrev = 0, airborneN = 0, waterDepth = 0, creepOff = true, aid = 0, wePrev = we;
   // rotation matrix (columns = local axes in world): X=(m0,m1,m2) Y=(m3,m4,m5) Z=(m6,m7,m8)
   let m0 = 1, m1 = 0, m2 = 0, m3 = 0, m4 = 1, m5 = 0, m6 = 0, m7 = 0, m8 = 1;
@@ -202,7 +215,7 @@ export function createVehicle(ground, spec = TRUCK) {
   const HX = F4(), HY = F4(), HZ = F4(), HVX = F4(), HVY = F4(), HVZ = F4(), AX = F4(), AY = F4(), AZ = F4(), FX = F4(), FY = F4(), FZ = F4(), UX = F4(), UY = F4(), UZ = F4(), stA = F4();
   function wheelFrames() {
     const t = Math.tan(steer); stA[0] = Math.atan(t / (1 + t * HT / WBs)); stA[1] = Math.atan(t / (1 - t * HT / WBs)); // Ackermann; steer>0 = right turn, right wheel is the inner one
-    stA[0] += wk.toe[0]; stA[1] += wk.toe[1];                                                                  // bent steering arms
+    if (!bike) { stA[0] += wk.toe[0]; stA[1] += wk.toe[1]; }                                                                  // bent steering arms
     if (rearSteer && NA === 2) { const r = -Math.atan(t * rearSteer * rs2); stA[2] = r; stA[3] = r; }                       // crab-free counter steer: only in low range and slow, blended in
     else if (rearSteer) { const k = t / WBs * (ZA[2] - ZA[1]) * rearSteer * (1 - smooth(7, 13, Math.abs(speedLong()))); stA[4] = -Math.atan(k / (1 + t * HT / WBs)); stA[5] = -Math.atan(k / (1 - t * HT / WBs)); } // the last axle follows the same circle; straight at speed
     for (let i = 0; i < NW; i++) {
@@ -210,8 +223,8 @@ export function createVehicle(ground, spec = TRUCK) {
       const rx = m0 * lx + m3 * ly + m6 * lz, ry = m1 * lx + m4 * ly + m7 * lz, rz = m2 * lx + m5 * ly + m8 * lz; HX[i] = px + rx; HY[i] = py + ry; HZ[i] = pz + rz;
       const rvx = -s * sp * pv[a], rvy = hv[a] + s * cp * pv[a];
       HVX[i] = vx + wy * rz - wz * ry + m0 * rvx + m3 * rvy; HVY[i] = vy + wz * rx - wx * rz + m1 * rvx + m4 * rvy; HVZ[i] = vz + wx * ry - wy * rx + m2 * rvx + m5 * rvy;
-      const ex = m0 * cp + m3 * sp, ey = m1 * cp + m4 * sp, ez = m2 * cp + m5 * sp, cs = Math.cos(stA[i]), sn = Math.sin(stA[i]);
-      UX[i] = m3 * cp - m0 * sp; UY[i] = m4 * cp - m1 * sp; UZ[i] = m5 * cp - m2 * sp;
+      const cq = ind[a] ? 1 : cp, sq = ind[a] ? 0 : sp, ex = m0 * cq + m3 * sq, ey = m1 * cq + m4 * sq, ez = m2 * cq + m5 * sq, cs = Math.cos(stA[i]), sn = Math.sin(stA[i]);
+      UX[i] = m3 * cq - m0 * sq; UY[i] = m4 * cq - m1 * sq; UZ[i] = m5 * cq - m2 * sq;
       AX[i] = ex * cs + m6 * sn; AY[i] = ey * cs + m7 * sn; AZ[i] = ez * cs + m8 * sn; FX[i] = -m6 * cs + ex * sn; FY[i] = -m7 * cs + ey * sn; FZ[i] = -m8 * cs + ez * sn;
     }
   }
@@ -278,7 +291,7 @@ export function createVehicle(ground, spec = TRUCK) {
   let P0 = 0, P1 = 0, P2 = 0, Pr = 0, Pa = -1, Plx = 0, Ply = 0, Plz = 0; // scratch: world position, radius, axle index or -1, local offset from the centre of mass
   function pointPos(k) {
     if (k < nBody) { const p = BP[k]; Plx = p[0] - cx; Ply = p[1] - cy; Plz = p[2] - cz; Pr = p[3]; Pa = -1; }
-    else if (k < nBody + NA) { Pa = k - nBody; Plx = -cx; Ply = restY + heave[Pa] - .01 + tune.portal - cy; Plz = ZA[Pa] - cz; Pr = tune.diffR; }   // differential housings
+    else if (k < nBody + NA) { Pa = k - nBody; Plx = -cx; Ply = restY + (ind[Pa] || bike ? 0 : heave[Pa]) - .01 + tune.portal - cy; Plz = ZA[Pa] - cz; Pr = tune.diffR; if (ind[Pa] || bike) Pa = -1; }   // differential housings
     else { let i = k - nCap, s = i & 1 ? 1 : -1, e = W * .5 - .12, c = 0, u = 0; Pr = .15; if (k >= nWall) { const w = k - nWall; i = w >> 1; s = w & 1 ? 1 : -1; e = wallE; Pr = .06; c = wallC[w]; u = wallS[w]; } Pa = i >> 1; P0 = HX[i] + AX[i] * s * e + FX[i] * c + UX[i] * u; P1 = HY[i] + AY[i] * s * e + FY[i] * c + UY[i] * u; P2 = HZ[i] + AZ[i] * s * e + FZ[i] * c + UZ[i] * u; const rx = P0 - px, ry = P1 - py, rz = P2 - pz; Plx = m0 * rx + m1 * ry + m2 * rz; Ply = m3 * rx + m4 * ry + m5 * rz; Plz = m6 * rx + m7 * ry + m8 * rz; return; }
     P0 = px + m0 * Plx + m3 * Ply + m6 * Plz; P1 = py + m1 * Plx + m4 * Ply + m7 * Plz; P2 = pz + m2 * Plx + m5 * Ply + m8 * Plz;
   }
@@ -292,7 +305,7 @@ export function createVehicle(ground, spec = TRUCK) {
   function pointContact(k, slot, nx, ny, nz, N0, K, mu) {
     const rx = P0 - px, ry = P1 - py, rz = P2 - pz; let ux = vx + wy * rz - wz * ry, uy = vy + wz * rx - wx * rz, uz = vz + wx * ry - wy * rx;
     if (Pa >= 0) { const r = hv[Pa] + (Plx + cx) * pv[Pa]; ux += m3 * r; uy += m4 * r; uz += m5 * r; }
-    const un = ux * nx + uy * ny + uz * nz, meff = Pa < 0 ? 420 : 130, c = .75 * Math.sqrt(K * meff); let N = N0 * (1 - .7 * sat(un * 1.5)) - c * un;                 // crumpled metal does not spring back
+    const un = ux * nx + uy * ny + uz * nz, meff = Pa < 0 ? 420 * mE : mP, c = .75 * Math.sqrt(K * meff); let N = N0 * (1 - .7 * sat(un * 1.5)) - c * un;                 // crumpled metal does not spring back
     if (-un > 1.1 && cHit[k] <= 0) { impact(-un, P0, P1, P2, Pa < 0 ? 1 : .5); if (wk.mode) struck(k, -un, nx, ny, nz); } cHit[k] = .15;
     if (N <= 0) { bx[slot] = by[slot] = bz[slot] = 0; return 0; } if (N > 4e5) N = 4e5;
     const sX = ux - un * nx, sY = uy - un * ny, sZ = uz - un * nz; let X = bx[slot] + sX * DT, Y = by[slot] + sY * DT, Z = bz[slot] + sZ * DT; const d = X * nx + Y * ny + Z * nz; X -= d * nx; Y -= d * ny; Z -= d * nz;
@@ -303,7 +316,7 @@ export function createVehicle(ground, spec = TRUCK) {
   }
   function impact(mag, x, y, z, w = 1) {
     if (impactCool > 0 && mag < evImpact.mag * 1.3) return; const e = mag * w - 2.2; if (e > 0) damage = Math.min(1, damage + tune.damageScale * .0045 * e * e);
-    impactCool = .12; evImpact.mag = mag; evImpact.x = x; evImpact.y = y; evImpact.z = z; emit('impact', evImpact);
+    impactCool = .12; if (bike && mag * w > tune.crash) fall(); evImpact.mag = mag; evImpact.x = x; evImpact.y = y; evImpact.z = z; emit('impact', evImpact);
   }
   // damage: the current contact point and the push on it, in the vehicle frame
   function toLocal(nx, ny, nz) { hd[0] = m0 * nx + m1 * ny + m2 * nz; hd[1] = m3 * nx + m4 * ny + m5 * nz; hd[2] = m6 * nx + m7 * ny + m8 * nz; hp[0] = Plx + cx - hd[0] * Pr; hp[1] = Ply + cy - hd[1] * Pr; hp[2] = Plz + cz - hd[2] * Pr; }
@@ -397,13 +410,13 @@ export function createVehicle(ground, spec = TRUCK) {
 
     // ---- shear force ----
     const ln = N / 6700, lf = Math.min(1.8, Math.sqrt(ln)); mu *= clamp(1 - tune.loadSens * (ln - 1), .72, 1.06);
-    const sv = Math.hypot(slipV, vs), roll = Math.abs(om[i] * Re), kl = tune.kLong * lf * (soft ? .7 : 1), kt = tune.kLat * lf * (soft ? .8 : 1), cd = 5200 * lf / (1 + 1.4 * roll);
+    const sv = Math.hypot(slipV, vs), roll = Math.abs(om[i] * Re), kl = tune.kLong * lf * (soft ? .7 : 1), kt = tune.kLat * lf * (soft ? .8 : 1), cd = 5200 * tune.scrub * lf / (1 + 1.4 * roll);
     const lim = mu * (slide + (1 - slide) * Math.exp(-Math.max(0, sv - .12 * roll - .15) / (1 + .1 * roll))) * N + 1e-3;
     let X = (sx[i] + slipV * DT) / (1 + DT * roll / tune.relaxLong), Y = (sy[i] + vs * DT) / (1 + DT * roll / tune.relaxLat), fl = -kl * X - cd * slipV, fs = (-kt * Y - cd * vs) / tune.latGrip;
     const f = Math.hypot(fl, fs); if (f > lim) { fl *= lim / f; fs *= lim / f; } fs *= tune.latGrip; const bf = Math.hypot(kl * X, kt * Y); if (bf > lim) { X *= lim / bf; Y *= lim / bf; } sx[i] = X; sy[i] = Y;
     ftL[i] = fl; ReA[i] = Re; rollT[i] = sd.roll * (1 + av * av * .0012) * (soft ? 1 : lerp(1.6, .85, pressure)) * wk.rr[i] * N * Re;
     if (wall > 0) fs -= clamp(vs * 9000, -wall, wall); if (drag > 0) fl -= drag * clamp(vl / .06, -1, 1);
-    let dX = 0, dY = 0, dZ = 0; const wt = clamp((wWater[i] - (hy - R0)) / (2 * R0), 0, 1); if (wt > 0) { const c = 95 * wt * Math.hypot(vX, vY, vZ) + 60 * wt; dX = -vX * c; dY = -vY * c * 1.5 + 9810 * .045 * wt; dZ = -vZ * c; }
+    let dX = 0, dY = 0, dZ = 0; const wt = clamp((wWater[i] - (hy - R0)) / (2 * R0), 0, 1); if (wt > 0) { const c = (95 * wt * Math.hypot(vX, vY, vZ) + 60 * wt) * kT; dX = -vX * c; dY = -vY * c * 1.5 + 9810 * .045 * wt * kT; dZ = -vZ * c; }
     const Tx = nx * N + lx * fl + sX * fs + dX, Ty = ny * N + ly * fl + sY * fs + dY, Tz = nz * N + lz * fl + sZ * fs + dZ;
     const kx = hx - (fX * na + ux * nb) * re + ax * lw, ky = hy - (fY * na + uy * nb) * re + ay * lw, kz = hz - (fZ * na + uz * nb) * re + az * lw; ctX[i] = kx; ctY[i] = ky; ctZ[i] = kz;
     // Split: the part along chassis-up loads the axle; the rest reaches the chassis through the links (sideways at the roll centre, fore/aft at the hub)
@@ -423,7 +436,7 @@ export function createVehicle(ground, spec = TRUCK) {
         const bad = wk.shock[a * 2 + (s > 0 ? 1 : 0)], c = (v > 0 ? cB : cR) * dr * (bad ? .14 : 1), av = Math.abs(v); let f = F0[a] * (bad ? .80 : 1) + kS * kr * x + kS3 * x * x * x * (x > 0 ? 1 : .35); if (f < 0) f = 0; // coil may come loose at full droop
         f += (av < kn ? c * v : Math.sign(v) * c * (kn + (av - kn) * .5)) + fr * clamp(v / .02, -1, 1); F += f; T += s * b * f;
         const t = heave[a] + s * HT * sp, tv = hv[a] + s * HT * cp * pv[a], o = t - (bump + ex - .055), u = -t - (droop + ex - .015); let g = 0;
-        if (o > 0) { g = tune.stopK * o + tune.stopK2 * o * o + (tv > 0 ? 7000 : 1500) * tv; if (g < 0) g = 0; } else if (u > 0) { g = -3e5 * u + 2500 * tv; if (g > 0) g = 0; }
+        if (o > 0) { g = tune.stopK * o + tune.stopK2 * o * o + (tv > 0 ? 7000 : 1500) * kU * tv; if (g < 0) g = 0; } else if (u > 0) { g = (-3e5 * u + 2500 * tv) * kU; if (g > 0) g = 0; }
         if (g > 0 && wk.mode === 1) wk.stop(a * 2 + (s > 0 ? 1 : 0), g, DT); stopF[a * 2 + (s > 0 ? 1 : 0)] = g; F += g; T += s * HT * g;
       }
       T += (a ? arbR : arbF) * loose * phi[a]; aF[a] -= F; aT[a] -= T; lfy += F; ltx -= (ZA[a] - cz) * F; ltz += T;
@@ -436,7 +449,7 @@ export function createVehicle(ground, spec = TRUCK) {
   const gearRatio = g => (g < 0 ? tune.reverse : g === 0 ? 0 : tune.gears[g - 1]) * tune.final * (range === 'low' ? tune.low : 1);   // magnitude
   const iR = F2(), bImp = F4(), bT = F4(), om0 = F4(), abs = F4().fill(1);
   function driveline() {
-    const g = gearRatio(gear), dir = gear < 0 ? -1 : 1, rpm = we * RPM, idle = tune.idle / RPM, I = tune.wheelI, Ie = tune.engineI, It = tune.turbineI, v = Math.abs(speedLong()); let t = thr;
+    const g = gearRatio(gear), dir = gear < 0 ? -1 : 1, rpm = we * RPM, idle = tune.idle / RPM, I = tune.wheelI, Ie = tune.engineI, It = tune.turbineI, v = Math.abs(speedLong()); let t = thr * cutT;
     if (v > tune.topSpeed - 1.2) t *= sat((tune.topSpeed + .4 - v) / 1.6); if (limited > 0) { limited -= DT; t = 0; } else if (rpm > tune.redline) { limited = .05; t = 0; } if (shiftT > 0) { shiftT -= DT; t *= .35; }
     // engine
     const fric = tune.friction[0] + tune.friction[2] * we * we + we * tune.friction[1]; let Te;
@@ -457,7 +470,7 @@ export function createVehicle(ground, spec = TRUCK) {
     // brakes + rolling resistance, as impulse capacity per substep
     for (let i = 0; i < NW; i++) { om0[i] = om[i]; om[i] -= ftL[i] * ReA[i] / I * DT; bImp[i] = 0;
       abs[i] = clamp(abs[i] + (v > 2.5 && Fz[i] > 0 && vslip[i] * (speedLong() > 0 ? -1 : 1) > .22 * v + .3 ? -14 : 5) * DT, .12, 1);                                                  // off-road ABS: allows ~25 % slip, then lets off
-      bT[i] = (Math.max(Math.max(brk, aid) * abs[i] * (i < 2 ? tune.brakeF : tune.brakeR), hold * tune.holdT) + (i > 1 && input.handbrake ? tune.handbrake : 0) + (Fz[i] > 0 ? rollT[i] : 12)) * DT; }
+      bT[i] = (Math.max(Math.max(brk, aid) * abs[i] * (i < 2 ? tune.brakeF * cutB : tune.brakeR), hold * tune.holdT) + (i > 1 && input.handbrake ? tune.handbrake : 0) + (Fz[i] > 0 ? rollT[i] : 12)) * DT; }
     if (input.handbrake && v < .5) { bT[0] += tune.brakeF * .7 * DT; bT[1] += tune.brakeF * .7 * DT; }                                                                   // parked: driveline brake holds the front too
     for (let a = 0; a < NA; a++) if (!(a ? lockR : lockF) && (a || awd) && thr > .1) { const l = a * 2, d = om[l] - om[l + 1], T = Math.min(tune.brakeLSD, Math.max(0, Math.abs(d) - .8) * 320) * DT; bT[d > 0 ? l : l + 1] += T; } // traction aid
     if (wk.broke) for (let i = 0; i < NW; i++) if (wk.shaft[i]) { const n = clamp(-om[i] * I, -bT[i], bT[i]); wr[i] = om[i] + n / I; bImp[i] = 0; om[i] = stub[i]; bT[i] = 4 * DT; }           // a snapped shaft: the differential turns a loose end, the wheel only rolls and brakes
@@ -489,18 +502,18 @@ export function createVehicle(ground, spec = TRUCK) {
       if (near && (!cap || side)) {
         const g = -((P0 - cX[k]) * cNx[k] + (P2 - cZ[k]) * cNz[k]) / cNy[k], ps = (cH[k] + g - P1) * cNy[k] + Pr;
         if (ps > 0) {
-          const sd = SURFACE[cSurf[k]], hard = Math.max(0, (cF[k] + g - P1) * cNy[k] + Pr), sft = ps - hard, ks = Math.min(3e5, sd.bearing * (sd.bearing < 100 ? tune.bellySoft : 1000)), n = pointContact(k, k * 4, cNx[k], cNy[k], cNz[k], ks * sft + tune.bodyK * hard + 3e6 * hard * hard, hard > 0 ? tune.bodyK : ks, tune.bodyMu * (hard > 0 ? 1 : sd.bearing < 200 ? .45 : .9));
+          const sd = SURFACE[cSurf[k]], hard = Math.max(0, (cF[k] + g - P1) * cNy[k] + Pr), sft = ps - hard, ks = Math.min(3e5, sd.bearing * (sd.bearing < 100 ? tune.bellySoft : 1000)), n = pointContact(k, k * 4, cNx[k], cNy[k], cNz[k], ks * sft + tune.bodyK * hard + K3 * hard * hard, hard > 0 ? tune.bodyK : ks, tune.bodyMu * (hard > 0 ? 1 : sd.bearing < 200 ? .45 : .9));
           restN += n; if (belly) bellyN += n; if (sft > .02 && n > 0) { const c = 2600 * sd.drag * sft; pointForce(-vx * c, 0, -vz * c); }                                              // a hull dragged through mud
         } else bx[k * 4] = by[k * 4] = bz[k * 4] = 0;
       }
       if (close.length && !wall) {
         let best = 0, nx = 0, ny = 1, nz = 0; for (let j = 0; j < close.length; j++) if (sphereVs(close[j], P0, P1, P2, Pr) && Qp > best) { best = Qp; nx = Qx; ny = Qy; nz = Qz; }
-        const s = k * 4 + 1; if (best > 0) { best = Math.min(best, .4); const n = pointContact(k, s, nx, ny, nz, tune.bodyK * best + 3e6 * best * best, tune.bodyK, tune.bodyMu); if (belly) bellyN += n; } else bx[s] = by[s] = bz[s] = 0;
+        const s = k * 4 + 1; if (best > 0) { best = Math.min(best, .4); const n = pointContact(k, s, nx, ny, nz, tune.bodyK * best + K3 * best * best, tune.bodyK, tune.bodyMu); if (belly) bellyN += n; } else bx[s] = by[s] = bz[s] = 0;
       }
       if (stone) for (let j = 0; j < 2; j++) {
         const q = k * 2 + j, s = k * 4 + 2 + j; if (gD[q] > 1) { bx[s] = by[s] = bz[s] = 0; continue; }
         const d = Pr - gD[q] - (P0 - gP[k * 3]) * gX[q] - (P1 - gP[k * 3 + 1]) * gY[q] - (P2 - gP[k * 3 + 2]) * gZ[q]; if (d <= 0) { bx[s] = by[s] = bz[s] = 0; continue; }
-        const p = Math.min(d, .4); if (wall) { pointContact(k, s, gX[q], gY[q], gZ[q], 1.4e5 * p + 1.6e6 * p * p, 1.4e5, .35); continue; } const n = pointContact(k, s, gX[q], gY[q], gZ[q], tune.bodyK * p + 3e6 * p * p, tune.bodyK, tune.bodyMu); restN += n; if (belly) bellyN += n;
+        const p = Math.min(d, .4); if (wall) { pointContact(k, s, gX[q], gY[q], gZ[q], (1.4e5 * p + 1.6e6 * p * p) * kB, 1.4e5 * kB, .35); continue; } const n = pointContact(k, s, gX[q], gY[q], gZ[q], tune.bodyK * p + K3 * p * p, tune.bodyK, tune.bodyMu); restN += n; if (belly) bellyN += n;
       }
     }
   }
@@ -526,10 +539,10 @@ export function createVehicle(ground, spec = TRUCK) {
     }
   }
   function water() {
-    waterDepth = 0; let w = bodyWater; for (let i = 0; i < NW; i++) if (wWater[i] > w) w = wWater[i]; if (w < py - 6) { floodT = 0; return; } const B = spec.body, area = (B.rear - B.front) * B.halfW * 2 / 6;
+    waterDepth = 0; let w = bodyWater; for (let i = 0; i < NW; i++) if (wWater[i] > w) w = wWater[i]; if (w < py - 6) { floodT = 0; return; } const B = spec.body, area = (B.rear - B.front) * B.halfW * 2 / 6, wl = spec.ride ? (B.rear - B.front) / 4.5 : 1, kW = light ? clamp(area / 1.3, .12, 1) : 1;
     for (let a = -1; a < 2; a++) for (let s = -1; s < 2; s += 2) { // six hull columns; the body leaks, so only part of its volume floats it
-      const lx = s * B.halfW * .6 - cx, ly = B.bottom - cy, lz = a * (bogie ? 2.2 : 1.45) - cz, rx = m0 * lx + m3 * ly + m6 * lz, ry = m1 * lx + m4 * ly + m7 * lz, rz = m2 * lx + m5 * ly + m8 * lz, d = clamp((w - py - ry) / Math.max(.35, Math.abs(m4)), 0, 1.35); if (d <= 0) continue; if (d > waterDepth) waterDepth = d;
-      const ux = vx + wy * rz - wz * ry, uy = vy + wz * rx - wx * rz, uz = vz + wx * ry - wy * rx, sp = Math.hypot(ux, uy, uz), cf = (ux * m6 + uy * m7 + uz * m8) * 150 * d * (sp + .4), cs = (ux * m0 + uy * m1 + uz * m2) * 420 * d * (sp + .5), cu = (ux * m3 + uy * m4 + uz * m5) * 900 * Math.min(1, d * 2) * (sp + .8);
+      const lx = s * B.halfW * .6 - cx, ly = B.bottom - cy, lz = a * (bogie ? 2.2 : 1.45) * wl - cz, rx = m0 * lx + m3 * ly + m6 * lz, ry = m1 * lx + m4 * ly + m7 * lz, rz = m2 * lx + m5 * ly + m8 * lz, d = clamp((w - py - ry) / Math.max(.35, Math.abs(m4)), 0, 1.35); if (d <= 0) continue; if (d > waterDepth) waterDepth = d;
+      const ux = vx + wy * rz - wz * ry, uy = vy + wz * rx - wx * rz, uz = vz + wx * ry - wy * rx, sp = Math.hypot(ux, uy, uz), cf = (ux * m6 + uy * m7 + uz * m8) * 150 * kW * d * (sp + .4), cs = (ux * m0 + uy * m1 + uz * m2) * 420 * kW * d * (sp + .5), cu = (ux * m3 + uy * m4 + uz * m5) * 900 * kW * Math.min(1, d * 2) * (sp + .8);
       addF(-m6 * cf - m0 * cs - m3 * cu, 9810 * area * d * .165 - m7 * cf - m1 * cs - m4 * cu, -m8 * cf - m2 * cs - m5 * cu, rx, ry + d * .5, rz);
     }
     if (w > intakeY() && engineOn) { floodT += DT; if (floodT > .7) { damage = Math.min(1, damage + .12 * tune.damageScale); floodT = 0; stall('water'); } } else if (m4 > 0) floodT = Math.max(0, floodT - DT);
@@ -556,13 +569,37 @@ export function createVehicle(ground, spec = TRUCK) {
   function reverseSteer(want, lim) { const th = trl.state.angle, goal = clamp(want, -1, 1) * .55, t = WBs * (Math.sin(clamp(th, -1.2, 1.2)) / 4.45 + .75 * (th - goal)); return clamp(Math.atan(t), -lim, lim); }
   const winchPull = () => winch.active && (input.winchIn || input.winchOut);
 
+  // ================================================================ the rider: balance on two wheels, body weight in the air
+  // He leans the machine so that gravity and the turn cancel out. All of it is a torque on the chassis; grip still decides where the bike goes.
+  function rider(sp) {
+    const Wx = m0 * wx + m1 * wy + m2 * wz, Wz = m6 * wx + m7 * wy + m8 * wz, v = speedLong(), fr = Fz[0] + Fz[1] > 40, re = Fz[2] + Fz[3] > 40; airR = fr || re ? 0 : airR + DT;
+    if (bike) {
+      const roll = Math.asin(clamp(m1, -1, 1)), hs = Math.hypot(vx, vz); let want = 0; vRef = down > 0 || lift > 0 ? hs : vRef + (hs - vRef) * Math.min(1, DT * 10); if (tune.crashStop && vRef - hs > tune.crashStop) fall();
+      if (down <= 0) {
+        gLat += (v * wy / G - gLat) * Math.min(1, DT * 7); const k = Math.tan(steer - cast) / WB * v * v / G, g = gLat, mu = Math.max(.12, tune.gripAll * gripMul * .9 * Math.min(PMu[NM * 4 + 3] || .7, 1.1)), lim = Math.min(tune.leanMax, Math.atan(mu * 1.1)); want = airR > .05 ? leanT * .6 : clamp(-Math.atan(.75 * k - .25 * g), -lim, lim);
+        const rate = clamp((want - leanT) * 9, -3.6, 3.6); leanT += rate * DT; const w = tune.balance * (airR > .05 ? .6 : 1), A = lift > 0 ? 1 - lift * .75 : 1, hh = Math.max(.3, cy - restY + R0), J = Iz + (airR > .05 ? 0 : M * hh * hh); ltz -= A * J * (w * w * clamp(roll - leanT, -.5, .5) + 1.8 * w * (Wz - rate * (1 - lift))); if (lift > 0) lift = Math.max(0, lift - DT / 1.1);
+        if (Math.abs(roll) > 1.12 && lift <= 0) fall();
+      } else if (sp < 1.4 && (downT += DT) > (Math.max(input.throttle, input.brake) > .1 ? .7 : 1.8)) { down = 0; lift = 1; leanT = roll; hold = 1; if (m4 < .55) stand = 1; }
+    }
+    // pitch: angle over the ground between the two wheels
+    const nose = Math.asin(clamp(-m7, -1, 1)), gnd = Math.atan2(hC[0] + hC[1] - hC[2] - hC[3], 2 * WB), over = nose - gnd;
+    if (airR > .06) { cutT = cutB = 1; if (tune.airTrim && down <= 0) { const path = Math.atan2(vy, Math.max(3, Math.abs(v))), aim = clamp(path * .75, -.6, .5) + .38 * ((input.throttle || 0) - (input.brake || 0)); ltx += Ix * (tune.airTrim * clamp(aim - nose, -.6, .6) - 1.7 * Math.sqrt(tune.airTrim) * Wx); lty -= Iy * 1.5 * (m3 * wx + m4 * wy + m5 * wz); if (!bike) ltz -= Iz * (tune.airTrim * .7 * clamp(Math.asin(clamp(m1, -1, 1)), -.6, .6) + 1.4 * Math.sqrt(tune.airTrim) * Wz); } }
+    else if (tune.airTrim) { const up = over + Wx * .22, k = tune.wheelie, b = tune.stoppie; cutT = !fr ? clamp(1 - (up - k) * 6, 0, 1) : 1; cutB = !re ? clamp(1 - (-up - b) * 6, 0, 1) : 1;
+      if (tune.slipMax) { const sl = Math.max(Fz[2] > 1 ? vslip[2] : 0, Fz[3] > 1 ? vslip[3] : 0) - tune.slipMax * (1 + .06 * Math.abs(v)) - 70 * Math.max(zk[2], zk[3]); rollOff += (sat(sl / (1.5 + tune.slipMax)) - rollOff) * Math.min(1, DT * 14); cutT *= 1 - .92 * rollOff; }
+      if (tune.yawHelp && down <= 0 && fr | re) { const Wy = m3 * wx + m4 * wy + m5 * wz, w0 = -v * Math.tan(steer - cast) / WB, k = tune.yawHelp * (bike ? smooth(.1, 1.5, Math.abs(v)) : smooth(1, 5, Math.abs(v))) * (hC && PMu[NM * 4 + 3] < .35 ? .5 : 1); lty -= Iy * k * clamp(Wy - w0, -2.5, 2.5); } if (!fr && up > k) ltx -= Ix * 22 * Math.min(1, up - k) + Ix * 3 * Math.max(0, Wx); if (!re && -up > b) ltx += Ix * 30 * Math.min(1, -up - b) + Ix * 3 * Math.max(0, -Wx); }
+  }
+  let airR = 0, stand = 0, rollOff = 0, cast = 0, gLat = 0, vRef = 0;
+  // the front wheel trails its steering axis, so it turns into a slide on its own
+  function castor() { const l = speedLong(), y = vx * m0 + vy * m1 + vz * m2; cast += ((l > 2 ? clamp(Math.atan2(y, l), -.6, .6) * tune.caster * smooth(2, 5, l) : 0) - cast) * Math.min(1, DT * 30); return cast; }
+  function fall() { if (down > 0) return; down = 1; downT = 0; lift = 0; cutT = 0; cutB = 1; emit('fall', { x: px, y: py, z: pz }); }
+
   // ================================================================ one 480 Hz step
   function substep() {
     ox = px; oy = py; oz = pz; oqx = qx; oqy = qy; oqz = qz; oqw = qw; rot(); wheelFrames();
     const sp = Math.sqrt(vx * vx + vy * vy + vz * vz); moved += sp * DT; if (++patchAge >= 8 || moved > Math.max(.10, sp * .012)) samplePatches();
     fx = fy = fz = tx = ty = tz = lfx = lfy = lfz = ltx = lty = ltz = 0; aF.fill(0); aT.fill(0);
     const kp = tune.tyreK * lerp(.52, 1.48, pressure); for (let i = 0; i < NW; i++) tyre(i, kp * wk.kt[i]);
-    suspension(); driveline(); body(); if (trees.length) trunks(); water(); winchForce(); tow(); if (exOn) external();
+    suspension(); if (bike) for (let a = 0; a < NA; a++) { ltz += aT[a]; aT[a] = 0; } driveline(); body(); if (bike || tune.airTrim) rider(sp); if (trees.length) trunks(); water(); winchForce(); tow(); if (exOn) external();
     const ad = -.6 * tune.aeroCdA * sp; fx += vx * ad; fy += vy * ad; fz += vz * ad;
     // chassis: world -> local, anisotropic mass (the axles ride along in X/Z only)
     const ax = (m0 * fx + m1 * fy + m2 * fz + lfx) / M, ay = (m3 * fx + m4 * fy + m5 * fz + lfy) / ms, az = (m6 * fx + m7 * fy + m8 * fz + lfz) / M;
@@ -571,12 +608,12 @@ export function createVehicle(ground, spec = TRUCK) {
     vx += (m0 * ax + m3 * ay + m6 * az) * DT; vy += (m1 * ax + m4 * ay + m7 * az - G) * DT; vz += (m2 * ax + m5 * ay + m8 * az) * DT;
     wx += (m0 * al + m3 * am + m6 * an) * DT; wy += (m1 * al + m4 * am + m7 * an) * DT; wz += (m2 * al + m5 * am + m8 * an) * DT;
     for (let a = 0; a < NA; a++) { // axles, relative to the chassis (gravity cancels: both fall alike)
-      hv[a] = clamp(hv[a] + (aF[a] / mA - (ay - al * (ZA[a] - cz))) * DT, -12, 12); pv[a] = clamp(pv[a] + (aT[a] / IA - an) * DT, -14, 14); heave[a] = clamp(heave[a] + hv[a] * DT, -droop - .12 - (bogie ? tune.bogieTravel : 0), bump + .16 + (bogie ? tune.bogieTravel : 0)); phi[a] = clamp(phi[a] + pv[a] * DT, -.5, .5); }
+      hv[a] = clamp(hv[a] + (aF[a] / mA - (ay - al * (ZA[a] - cz))) * DT, -12, 12); pv[a] = clamp(pv[a] + (aT[a] / IA - an) * DT, -14, 14); heave[a] = clamp(heave[a] + hv[a] * DT, -droop - .12 - (bogie ? tune.bogieTravel : 0), bump + .16 + (bogie ? tune.bogieTravel : 0)); phi[a] = clamp(phi[a] + pv[a] * DT, -.5, .5); if (bike) phi[a] = pv[a] = 0; }
     if (restN > 0 && sumOf(Fz) < 100) { const k = 1 - 1.6 * DT; wx *= k; wy *= k; wz *= k; } // lying on its body: rocking dies out
-    const v2 = vx * vx + vy * vy + vz * vz; if (v2 > 3600) { const s = 60 / Math.sqrt(v2); vx *= s; vy *= s; vz *= s; } const w2 = wx * wx + wy * wy + wz * wz; if (w2 > 100) { const s = 10 / Math.sqrt(w2); wx *= s; wy *= s; wz *= s; }
+    const v2 = vx * vx + vy * vy + vz * vz; if (v2 > 5625) { const s = 75 / Math.sqrt(v2); vx *= s; vy *= s; vz *= s; } const w2 = wx * wx + wy * wy + wz * wz; if (w2 > 100) { const s = 10 / Math.sqrt(w2); wx *= s; wy *= s; wz *= s; }
     px += vx * DT; py += vy * DT; pz += vz * DT; const h = DT * .5, a = qx, b = qy, c = qz, d = qw; qx += h * (wx * d + wy * c - wz * b); qy += h * (wy * d + wz * a - wx * c); qz += h * (wz * d + wx * b - wy * a); qw -= h * (wx * a + wy * b + wz * c); const n = 1 / Math.sqrt(qx * qx + qy * qy + qz * qz + qw * qw); qx *= n; qy *= n; qz *= n; qw *= n;
     // steering: speed-sensitive lock and rate, slower against scrub at standstill, eases in at the end of its travel
-    const v = Math.abs(speedLong()), lim = Math.min(spec.steerMax, Math.atan(WB * tune.latLimit / Math.max(1, v * v)) + .035), target = trl && trl.coupled && gear < 0 && input.assist !== false ? reverseSteer(input.steer || 0, lim) : clamp(input.steer || 0, -1, 1) * lim, back = Math.abs(target) < Math.abs(steer) || target * steer < 0, rate = (back ? tune.steerReturn : tune.steerRate) * (v < .4 && !back ? .68 : 1) / (1 + v * .035);
+    const v = Math.abs(speedLong()), lim = Math.min(spec.steerMax, Math.atan(WB * tune.latLimit / Math.max(1, v * v)) + (tune.steerMin ?? .035)), target = trl && trl.coupled && gear < 0 && input.assist !== false ? reverseSteer(input.steer || 0, lim) : clamp(input.steer || 0, -1, 1) * lim + (tune.caster ? castor(v) : 0), back = Math.abs(target) < Math.abs(steer) || target * steer < 0, rate = (back || tune.caster && Math.abs(cast) > .03 ? tune.steerReturn : tune.steerRate) * (v < .4 && !back ? .68 : 1) / (1 + v * .035);
     steerV += (clamp((target - steer) * 9, -rate, rate) - steerV) * Math.min(1, DT * 22); steer = clamp(steer + steerV * DT, -spec.steerMax, spec.steerMax);
   }
 
@@ -604,6 +641,7 @@ export function createVehicle(ground, spec = TRUCK) {
 
   // ================================================================ 60 Hz logic: pedals, gear selection, housekeeping
   function logic(dt) {
+    if (down > 0) { cutT = 0; thr = 0; } if (stand) { stand = 0; const n = Math.hypot(m6, m8); place(state.pos.x, state.pos.z, n > .25 ? Math.atan2(m6, m8) : 0); }
     if (towed) { gear = 0; thr = 0; aid = 0; hold = 0; brk += (sat(input.brake || 0) - brk) * Math.min(1, dt * 14); temp += (.3 - temp) * dt * .01; return; } // no driver at the pedals but the one on the brake
     const v = speedLong(), T = sat(input.throttle || 0), B = sat(input.brake || 0), autoG = gmode === 'auto'; let t = T, b = B;
     if (autoG) { // the brake pedal at standstill selects reverse; the throttle returns to forward
@@ -649,7 +687,7 @@ export function createVehicle(ground, spec = TRUCK) {
         const a = good; px = a[0]; py = a[1] + .05; pz = a[2]; qx = a[3]; qy = a[4]; qz = a[5]; qw = a[6]; for (let i = 0; i < NA; i++) { heave[i] = a[7 + i]; phi[i] = a[7 + NA + i]; } if (!(Math.abs(steer) < 2)) steer = 0; we = tune.idle / RPM; zero(); v.faults++; if (trl) towBehind(); }
     }
   }
-  function zero() { vx = vy = vz = wx = wy = wz = wd = steerV = boost = accF = vPrev = eload = 0; for (const a of [hv, pv, om, sx, sy, bx, by, bz, zk, clog, cSkip, cHit]) a.fill(0); V0.fill(-1e9); patchAge = 1e9; wePrev = we; }
+  function zero() { down = lift = leanT = airR = vRef = 0; cutT = cutB = 1; vx = vy = vz = wx = wy = wz = wd = steerV = boost = accF = vPrev = eload = 0; for (const a of [hv, pv, om, sx, sy, bx, by, bz, zk, clog, cSkip, cHit]) a.fill(0); V0.fill(-1e9); patchAge = 1e9; wePrev = we; }
   // press ruts into the terrain once per frame
   function ruts(dt) {
     if (!terr.deform) return; for (let i = 0; i < NW; i++) {
@@ -665,7 +703,7 @@ export function createVehicle(ground, spec = TRUCK) {
       w.contact = Fz[i] > 50; if (w.contact) { contacts++; w.cx = ctX[i]; w.cy = ctY[i]; w.cz = ctZ[i]; } else { w.cx = HX[i] - UX[i] * R0; w.cy = HY[i] - UY[i] * R0; w.cz = HZ[i] - UZ[i] * R0; }
       w.load = Fz[i]; w.slip = w.contact ? vslip[i] : 0; w.slipLat = w.contact ? vlat[i] : 0; w.sink = zk[i]; w.surf = wSurf[i]; w.squash = squash[i]; w.inWater = wWater[i] > HY[i] - R0 + .04; w.wet = Math.max(sat(wWet[i]), w.inWater ? 1 : 0);
     }
-    for (let a = 0; a < NA; a++) s.axleRoll[a] = phi[a]; s.steer = steer; s.throttle = thr; s.brake = brk; s.handbrake = !!input.handbrake; s.rpm = we * RPM; s.load = sat(eload); s.boost = boost; s.gear = gear; s.gearMode = gmode; s.range = range; s.awd = tune.fullTime ? cLock : awd; s.lockF = lockF; s.lockR = lockR; s.engineOn = engineOn; s.fuel = fuel; s.damage = damage; s.air = wk.air; s.wk = wk; s.temp = temp; s.waterDepth = waterDepth; s.pressure = pressure; s.held = hold > .5; s.cargo = cargo; s.belly = bellyN;
+    for (let a = 0; a < NA; a++) s.axleRoll[a] = phi[a]; s.steer = steer; s.throttle = thr; s.brake = brk; s.handbrake = !!input.handbrake; s.rpm = we * RPM; s.load = sat(eload); s.boost = boost; s.gear = gear; s.gearMode = gmode; s.range = range; s.awd = tune.fullTime ? cLock : awd; s.lockF = lockF && !bike; s.lockR = lockR && !spool; s.down = down > 0; s.lifting = lift; s.lean = leanT; s.airT = airR; s.engineOn = engineOn; s.fuel = fuel; s.damage = damage; s.air = wk.air; s.wk = wk; s.temp = temp; s.waterDepth = waterDepth; s.pressure = pressure; s.held = hold > .5; s.cargo = cargo; s.belly = bellyN;
     const n = s.winch; n.active = winch.active; n.reeling = Math.abs(winch.reel) > .01 ? Math.sign(winch.reel) : 0; n.tension = winch.T; n.length = winch.len; n.anchor.set(winch.ax, winch.ay, winch.az); airborneN = contacts ? 0 : airborneN + 1; s.airborne = airborneN > 2 && bellyN === 0; s.upright = m4;
   }
   // line the trailer up straight behind the truck, coupler on the ball
@@ -685,9 +723,9 @@ export function createVehicle(ground, spec = TRUCK) {
 
   const v = {
     input, state, upgrades, tune, spec, faults: 0, step, applyUpgrades,
-    setLocks(f, r) { lockF = !!f; lockR = !!r; state.lockF = lockF; state.lockR = lockR; },
-    setAWD(b) { if (tune.fullTime) { cLock = !!b; state.awd = cLock; } else { awd = !!b; state.awd = awd; } },
-    setRange(r) { pendingRange = r === range ? null : r; return range; },                                   // engages below 4.5 m/s
+    setLocks(f, r) { if (spool) return; lockF = !!f; lockR = !!r; state.lockF = lockF; state.lockR = lockR; },
+    setAWD(b) { if (tune.fullTime) { cLock = !!b; state.awd = cLock; } else { awd = !!b && own; state.awd = awd; } },
+    setRange(r) { if (spec.noLow) return range; pendingRange = r === range ? null : r; return range; },                                   // engages below 4.5 m/s
     setGearMode(m) { gmode = m === 'manual' ? 'manual' : 'auto'; if (gmode === 'auto' && gear === 0) setGear(1); state.gearMode = gmode; },
     shift(d) { gmode = 'manual'; state.gearMode = gmode; const g = clamp(gear + Math.sign(d), -1, tune.gears.length), s = speedLong(); if (g < 0 && s > 1.2 || g > 0 && gear <= 0 && s < -1.2) return; if (d < 0 && g > 0 && Math.abs(s) / R0 * gearRatio(g) * RPM > tune.redline * 1.05) return; setGear(g); },
     setTyrePressure(p) { pressure = sat(p); state.pressure = pressure; }, get tyrePressure() { return pressure; },
@@ -699,7 +737,7 @@ export function createVehicle(ground, spec = TRUCK) {
     startEngine, stopEngine() { stall('key'); }, refuel(a = 1) { v.setFuel(fuel + a); }, setFuel(f) { fuel = sat(+f || 0); state.fuel = fuel; }, burnFuel(b) { fuelOn = b ? 1 : 0; }, setDamage(d) { damage = sat(+d || 0); state.damage = damage; },
     // a second truck: setPeer({body: other.body, strap: {a, b, len, k, c} | null, winchAt}) steps it together with this one
     body: body_, setPeer(p) { if (winch.obj && winch.obj === peer) v.releaseWinch(); peer = p; }, get peer() { return peer; }, setTowed(b) { towed = !!b; if (!b && gear === 0) gear = 1; }, setBog(k, F = 0) { bog = sat(k); bogF = F; exOn = true; }, get bog() { return bog; },
-    wreck: wk, setSim(m) { wk.mode = m; tune.damageScale = m === 2 ? .35 : (spec.tune?.damageScale ?? 1); }, setParts(o) { wk.set(o); BP.forEach((p, k) => p.splice(0, 3, ...BP0[k].slice(0, 3))); stub.fill(0); },
+    wreck: wk, setSim(m) { if (bike && m === 1) m = 2; wk.mode = m; tune.damageScale = m === 2 ? .35 : (spec.tune?.damageScale ?? 1); }, setParts(o) { wk.set(o); BP.forEach((p, k) => p.splice(0, 3, ...BP0[k].slice(0, 3))); stub.fill(0); },
     repair(a = 1) { if (a >= 1) v.setParts(null); damage = Math.max(0, damage - a); temp = Math.min(temp, .4); if (!engineOn) startEngine(); state.damage = damage; state.temp = temp; state.engineOn = engineOn; },
     on(e, fn) { (listeners[e] = listeners[e] || []).push(fn); return v; }, off(e, fn) { if (listeners[e]) listeners[e] = listeners[e].filter(f => f !== fn); },
     // for tests and debug overlays

@@ -8,6 +8,8 @@ CH={
  'marcus':dict(mix={'macrodetails/african-male-young':.7,'macrodetails/african-male-old':.3,U+'young-maxmuscle-averageweight':.55},skin='middleage_african_male',outfit='male_casualsuit06',shoes='shoes01',beard=((16,11,9),.62,.9),wear=dict(cap=dict(),glasses=1,belt='belt'),cloth=dict(tee=(70,78,58),jeans=(.55,.58,.66)),cap=(30,32,34),eyes='darkbrown'),
  'dean':dict(mix={Y:1,U+'young-maxmuscle-averageweight':.35,'head/head-fat-incr':.25},skin='young_caucasian_male2',outfit='male_worksuit01',shoes='shoes01',beard=((92,58,34),.45,.9),wear=dict(cap=dict(),headset=1,belt='belt'),cloth=dict(bib=(104,84,54),tee=(58,62,66)),cap=(48,40,30),eyes='green'),
  'racer':dict(mix={Y:.8,O_:.2,U+'young-maxmuscle-averageweight':.30},skin='middleage_caucasian_male',outfit='male_casualsuit01',shoes='shoes02',beard=None,gloves=(20,20,21),wear=dict(helmet=1,belt='harness'),cloth=dict(suit=(26,30,36),band=(176,60,24)),cap=(40,40,40),eyes='brown'),
+ # motocross rider: same build as the racer, open-faced helmet with peak, chin bar and goggles
+ 'moto':dict(mix={Y:.8,O_:.2,U+'young-maxmuscle-averageweight':.30},skin='middleage_caucasian_male',outfit='male_casualsuit01',shoes='shoes02',beard=None,gloves=(20,20,21),wear=dict(mxhelmet=1),cloth=dict(suit=(50,55,63),band=(200,82,20)),cap=(40,40,40),eyes='brown',sw={'visor':((132,56,10),.05),'red':((206,82,18),.6),'rubber':((20,20,22),.85),'foam':((30,31,33),.95),'frame':((44,45,48),.42)}),
 }
 def head_ray(H):
     """radius of the head from its centre in a direction, by nearest skin vertices"""
@@ -88,6 +90,32 @@ def helmet(H,a,W):
         for k in range(3): o2=sh(s*(.16+.13*k),-.56,1.012); d=dirv(s*(.16+.13*k),-.45); M.patch(lambda u,v:o2+R((u-.5)*.07,(v-.5)*.17,0)+d*.004,1,1,None,'head',tag='gear',uvf=sw_uv('rubber'))
     tube(M,[sh(y,y0,.97)+R(0,-.02,0) for y in np.linspace(-np.pi,np.pi,29)[:-1]],.075,7,'foam',closed=True)
     M.patch(lambda u,v:sh((u-.5)*.9,vt+.07+.0*v,1.0)+dirv((u-.5)*.9,.35)*(.02+.34*v*np.cos((u-.5)*2.6))+R(0,.05*v,0),14,3,'cloth','head',tag='helmet',two=True,uvf=lambda u,v:(.47+.06*u,.70))
+def mxhelmet(H,a,W):
+    """sculpted shell (mxsculpt.py) + goggles with their strap"""
+    from build import sw_uv,RECT,RB,RI; import mxsculpt as X, os
+    M=H['mesh']; e=(H['eye']['L']+H['eye']['R'])/2; c=R(0,e[1]+.16,e[2]-.88); T=2*np.pi; x0,y0,_,_=RECT['face']
+    for k,h in (('shell',.24),('peak',.20),('bolt',.16)):
+        F='/tmp/ch/mx_%s.npz'%k
+        if not os.path.exists(F) or os.path.getmtime(F)<os.path.getmtime(X.__file__): np.savez(F,**dict(zip('pnt',X.mesh(k,h))))
+        z=np.load(F); p,n,t=z['p'],z['n'],z['t']; px,m=X.charts(k,p,n,t); ok=m!='drop'; t,px,m=t[ok],px[ok],m[ok]; uv=np.stack([(x0+px[...,0]*1.)/2048,1-(y0+px[...,1])/1024],2)
+        for i in range(3):
+            for q in ('foam','frame','rubber'): w=m==q; uv[w,i]=sw_uv(q)((p[t[w,i],2]*.9)%1,(p[t[w,i],1]*.9)%1).T if False else np.array(sw_uv(q)(.5,.5))
+        U,ui=np.unique(uv.reshape(-1,2).round(6),axis=0,return_inverse=True); ui=ui.reshape(-1,3); B=np.zeros((len(p),len(RB)),np.float32); B[:,RI['head']]=1
+        for s in (1,-1): f=R(s,1,1); M.add(p*f/10+c,n*f,t if s>0 else t[:,::-1],ui if s>0 else ui[:,::-1],U,B,'helmet')
+    gb=e+R(0,.03,.33); W2,Ht=.83,.43
+    def out(t): x=np.sign(np.cos(t))*abs(np.cos(t))**.60*W2; y=np.sign(np.sin(t))*abs(np.sin(t))**.68*Ht; y+=(.19*np.exp(-(x/.17)**2) if y<0 else -.03*(x/W2)**2); return x,y
+    def gp(x,y,z=0.,k=1.): return gb+R(x*k,y*k,z-.42*(abs(x*k)/W2)**2.2-.05*(y/Ht)**2)
+    M.patch(lambda u,v:gp(*out(u*T),z=.08-.46*v,k=1.0+.05*v),40,4,None,'head',tag='gear',two=True,uvf=sw_uv('foam')); M.patch(lambda u,v:(lambda q:gp(q[0]*v,q[1]*v,z=.10))(out(u*T)),40,6,None,'head',tag='gear',two=True,uvf=sw_uv('visor'))
+    tube(M,[gp(*out(i/40*T),z=.09,k=1.03) for i in range(40)],.062,8,'frame',closed=True); tube(M,[gp(*out(i/40*T),z=.135,k=.955) for i in range(40)],.018,5,'red',closed=True)
+    def rad(yaw,y,off):   # outside of the shell in one direction, at a height
+        lo,hi=4.,24.
+        for _ in range(24): m=(lo+hi)/2; q=float(X.body(*[np.array([w]) for w in (abs(np.sin(yaw))*m,y,np.cos(yaw)*m)])[0]); lo,hi=(m,hi) if q<off else (lo,m)
+        return lo
+    for s in (1,-1):
+        a0=gp(s*W2*1.05,.0,.04)
+        def st(u,v,s=s,a0=a0): y=s*(1.36+(np.pi-1.36)*u); h=1.5+.3*u+(v-.5)*3.3; r=rad(y,h,.34)/10; q=c+R(np.sin(y)*r,h/10,np.cos(y)*r); w=min(1,u/.09); return (a0+R(0,(v-.5)*.38,0))*(1-w)+q*w
+        M.patch(lambda u,v:st(u,v),26,4,None,'head',tag='gear',two=True,uvf=sw_uv('frame'))
+        for k in (.18,.70): M.patch(lambda u,v:st(.10+.90*u,k+.12*v)+dirv(s*(1.36+1.7*u),0)*.012,24,1,None,'head',tag='gear',two=True,uvf=sw_uv('red'))
 # ---------------------------------------------------------------- pictures
 def textures(cid,C):
     from build import im,RECT,CROP,SW,OUT
@@ -145,7 +173,9 @@ def textures(cid,C):
     if 'fedora' in C['wear']: h=im('outfit_fedora01.jpg'); l=h.mean(2); put('hat',np.clip(bgr(C['hat'])[None,None]*(l/np.median(l))[...,None]**.8,0,1.),im('outfit_fedora01_normal.jpg'),.95)
     # cap cloth (seams, stitching, washed-out edges) or helmet paint
     N=256; y2,x2=np.mgrid[0:N,0:N].astype(np.float32)/N; v=1-y2
-    if 'helmet' in C['wear']:
+    if 'mxhelmet' in C['wear']:   # the face is behind a balaclava and goggles: its part of the picture carries the helmet
+        import mxsculpt; hA,hR=mxsculpt.paint(); x,y,w,h=RECT['face']; AT[y:y+h,x:x+w]=hA[:,:,::-1]; RT[y:y+h,x:x+w]=hR; NT[y:y+h,x:x+w]=(1,.5,.5)
+    elif 'helmet' in C['wear']:
         q=np.zeros((N,N,3),np.float32); q[:]=(.80,.82,.83); d=np.abs(x2-.5); st=(d<.030)|((d>.045)&(d<.055)); q[st&(v>.45)]=bgr((176,60,24)); sw=(np.abs(v-(.40+.35*np.abs(x2-.5)*2))<.045); q[sw]=bgr((30,34,40)); sw=(np.abs(v-(.325+.35*np.abs(x2-.5)*2))<.018); q[sw]=bgr((176,60,24)); q[v<.13]=bgr((30,34,40)); q*=(1-.05*np.clip(rng.normal(0,1,(N,N,1)),0,2)).astype(np.float32); put('cloth',q,None,.22)
     else:
         q=np.zeros((N,N,3),np.float32); q[:]=bgr(C.get('cap',(40,38,34))); wv=1+.10*np.sin(x2*N*2.1)*np.sin(y2*N*2.1)+.05*rng.normal(0,1,(N,N)); q*=wv[...,None].astype(np.float32); cr=v>.42
@@ -153,7 +183,8 @@ def textures(cid,C):
         for k in range(6): q[(~cr)&(np.abs(v-.05-.05*k)<.0035)&((x2*N%6)<3.8)]*=1.55
         f=cr&(((x2-.5)/.042)**2+((v-.60)/.066)**2<1); q[f]=bgr((150,134,100)); f2=cr&(((x2-.5)/.036)**2+((v-.60)/.057)**2<1); q[f2]=bgr((46,42,36)); pk=v<.632-np.abs(((x2-.5)/.016+.4)%2-1)*.030; q[f2&pk&(v>.560)]=bgr((168,96,40)); q[(np.abs(v-.40)<.012)]*=.7; q+=(np.clip(rng.normal(0,1,(16,16)),0,2).astype(np.float32)*.0).max(); fade=cv2.resize(rng.random((9,9)).astype(np.float32),(N,N),interpolation=cv2.INTER_CUBIC); q=q*(.85+.35*fade[...,None]); put('cloth',np.clip(q,0,1),None,.93)
     x,y,w,h=RECT['sw']
-    for n,(i,c,r) in SW.items(): AT[y+(i//4)*32:y+(i//4)*32+32,x+(i%4)*32:x+(i%4)*32+32]=bgr(c); RT[y+(i//4)*32:y+(i//4)*32+32,x+(i%4)*32:x+(i%4)*32+32]=r
+    for n,(i,c,r) in SW.items():
+        c,r=C.get('sw',{}).get(n,(c,r)); AT[y+(i//4)*32:y+(i//4)*32+32,x+(i%4)*32:x+(i%4)*32+32]=bgr(c); RT[y+(i//4)*32:y+(i//4)*32+32,x+(i%4)*32:x+(i%4)*32+32]=r
     lin=np.clip(AT,0,1); W8=lambda f,a,q:cv2.imwrite(OUT+f,(np.clip(a,0,1)*255+.5).astype(np.uint8),[cv2.IMWRITE_WEBP_QUALITY,q])
     W8(cid+'.webp',lin,84); W8(cid+'-lo.webp',cv2.resize(lin,(1024,512),interpolation=cv2.INTER_AREA),82); W8(cid+'-n.webp',cv2.resize(NT,(1024,512),interpolation=cv2.INTER_AREA),82); W8(cid+'-r.webp',cv2.resize(np.dstack([np.zeros_like(RT),RT,np.zeros_like(RT)]),(512,256),interpolation=cv2.INTER_AREA),80)
 _bm=None

@@ -49,7 +49,7 @@ export async function createTruck(ctx, spec = TRUCK, design = BULLDOG, aoData = 
   const atlas = dashAtlas(), mDash = new THREE.Mesh(G.D.build(null, null), new THREE.MeshStandardMaterial({ map: atlas, emissiveMap: atlas, emissive: 0xffffff, emissiveIntensity: .05, roughness: .5 })); mDash.receiveShadow = true; group.add(mDash); stats.D = G.D.tris;
 
   // instances: every road wheel (FL FR RL RR ..), then the spare
-  const AZ = spec.axleZ || [spec.frontZ, spec.rearZ], NA = AZ.length, NW = NA * 2, N = NW + (design.spare ? 1 : 0), iA = new THREE.InstancedBufferAttribute(new Float32Array(N * 4), 4), iB = new THREE.InstancedBufferAttribute(new Float32Array(N * 4), 4); iA.setUsage(THREE.DynamicDrawUsage); iB.setUsage(THREE.DynamicDrawUsage);
+  const AZ = spec.axleZ || [spec.frontZ, spec.rearZ], NA = AZ.length, NW = NA * 2, ONE = !!design.single, NR = ONE ? NA : NW, N = NR + (design.spare ? 1 : 0), axS = AZ.map((_, i) => { const R = design.axleR?.[i] ?? spec.tyreR, Wd = design.axleW?.[i] ?? spec.tyreW; return { k: new THREE.Vector3(Wd / .36, R / .51, R / .51), drop: spec.tyreR - R, turn: spec.tyreR / R }; }), iA = new THREE.InstancedBufferAttribute(new Float32Array(N * 4), 4), iB = new THREE.InstancedBufferAttribute(new Float32Array(N * 4), 4); iA.setUsage(THREE.DynamicDrawUsage); iB.setUsage(THREE.DynamicDrawUsage);
   const inst = (k, mat, depth) => { const g = G[k].build(aoFor(k), k === 'T' ? null : wheelExposure); if (k === 'T') { const s = g.attributes.aSur, src = G.T.ex; for (let i = 0; i < s.count; i++) s.setZ(i, src[i * 2]); } g.setAttribute('iA', iA); g.setAttribute('iB', iB); const m = new THREE.InstancedMesh(g, mat, N); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.castShadow = m.receiveShadow = true; m.renderOrder = -8; m.customDepthMaterial = depth; m.name = 'truck_' + k; stats[k] = G[k].tris * N; group.add(m); return addLOD(m, k); };
   const mTyre = inst('T', mats.tyre, mats.depthTyre), mWheel = inst('R', mats.wheel, mats.depthWheel);
   // On the richer tiers the shadow map gets a light stand-in (~1/3 of the triangles, one body draw instead of two). It draws nothing in the
@@ -79,6 +79,7 @@ export async function createTruck(ctx, spec = TRUCK, design = BULLDOG, aoData = 
   const Zp = new V3(0, 0, 1), Xp = new V3(1, 0, 0), Yp = new V3(0, 1, 0), PITM = V(HARD.pitman), SW = V(WHEEL_C), SWa = new V3(0, 0, 1).applyAxisAngle(Xp, WHEEL_TILT), DR = V(DIAL.rpm), DS = V(DIAL.spd), Da = new V3(0, 0, 1).applyAxisAngle(Xp, DIAL.tilt), WD = design.wipers || BULLDOG.wipers, WPa = V(WD.axis), WPL = V(WD.L), WPR = V(WD.R);
   const FL = (design.flaps || BULLDOG.flaps).map(p => new V3(0, p[0], p[1])), flap = FL.map(() => ({ a: 0, v: 0 })), ant = { x: 0, z: 0, vx: 0, vz: 0 }, pv = new V3(), acc = new V3(), lv = new V3(); let wip = 0, wipOn = false, rpmN = 750, spdN = 0, first = true;
 
+  const IND = spec.ind || [], pw = ONE ? [0, 1].map(() => ({ hub: new V3() })) : null, pairOf = (W, i) => { const p = pw[i], A = W[i * 2], C = W[i * 2 + 1], L = A.load >= C.load ? A : C; p.hub.addVectors(A.hub, C.hub).multiplyScalar(.5); p.contact = A.contact || C.contact; p.cx = L.cx; p.cy = L.cy; p.cz = L.cz; p.spin = A.spin; p.squash = Math.max(A.squash, C.squash); p.steer = (A.steer + C.steer) * .5; return p; };
   const t = { group, stats, spec, design, uniforms: U, meshes: { mPaint, mOpaque, mTyre, mWheel, mGlass, mLamp, mDash }, beams, cargo: null, cockpit: false };
   // --- weathering state -----------------------------------------------------------------------------------------------------------
   t.dirt = { body: .10, dust: .22, wet: 0, scratch: .25, tyre: Array(NW).fill(.12), tyreWet: Array(NW).fill(0), col: U.uMudCol.value, dustCol: U.uDustCol.value };
@@ -126,16 +127,16 @@ export async function createTruck(ctx, spec = TRUCK, design = BULLDOG, aoData = 
     // ---- walking beams: carried by the two axles they join
     for (const h of beam) { a.copy(h.P).applyMatrix4(axM[1]); b.copy(h.Q).applyMatrix4(axM[2]); z.subVectors(b, a).normalize(); x.setFromMatrixColumn(axM[1], 0); y.crossVectors(z, x).normalize(); x.crossVectors(y, z); a.add(b).multiplyScalar(.5); b.copy(h.P).add(h.Q).multiplyScalar(.5); h.b.makeBasis(x, y, z); b.applyMatrix4(h.b); h.b.setPosition(a.x - b.x, a.y - b.y, a.z - b.z); }
     // ---- knuckles, road wheels
-    for (let i = 0; i < NW; i++) {
-      const w = W[i], ax = i >> 1, right = i & 1, turns = steered(ax), st = turns ? w.steer : 0; dq.setFromAxisAngle(Yp, -st);
-      if (turns) kn(i).copy(axM[ax]).multiply(about(t0, KP[i], dq));
-      t1.makeRotationY(-st + (right ? 0 : Math.PI)); t0.copy(axR[ax]).multiply(t1); // wheel orientation in the truck frame
+    for (let i = 0; i < NR; i++) { // single: one drawn wheel per axle, between the two the physics uses
+      const w = ONE ? pairOf(W, i) : W[i], ax = ONE ? i : i >> 1, right = ONE || i & 1, turns = steered(ax), st = turns ? w.steer : 0; dq.setFromAxisAngle(Yp, -st);
+      if (turns && !ONE) kn(i).copy(axM[ax]).multiply(about(t0, KP[i], dq));
+      t1.makeRotationY(-st + (right ? 0 : Math.PI)); if (ONE && !ax) t0.makeRotationFromQuaternion(dq.setFromAxisAngle(SWa, -st)); else if (IND[ax]) t0.copy(t1); else t0.copy(axR[ax]).multiply(t1); // wheel orientation in the truck frame
       if (w.contact) a.set(w.cx - s.pos.x, w.cy - s.pos.y, w.cz - s.pos.z).applyQuaternion(iq).sub(w.hub); else a.set(0, -1, 0).applyQuaternion(iq);
       b.copy(a).transformDirection(t1.copy(t0).transpose()); let l = Math.hypot(b.y, b.z); if (l < .2 || b.y > .3) { b.set(0, -1, 0); l = 1; }
-      iA.setXYZW(i, right ? -w.spin : w.spin, w.contact ? Math.min(s.air && s.air[i] < .5 ? .15 : .09, w.squash / SR) : 0, s.air && s.air[i] < .9 ? s.air[i] * .3 : s.airPressure ?? clamp(1 - (w.squash - .03) * 12, 0, 1), t.dirt.tyre[i]); iB.setXYZW(i, b.y / l, b.z / l, t.dirt.tyreWet[i], tyreW);
-      t0.scale(wScale).setPosition(w.hub); mTyre.setMatrixAt(i, t0); mWheel.setMatrixAt(i, t0);
+      iA.setXYZW(i, (right ? -w.spin : w.spin) * axS[ax].turn, w.contact ? Math.min(s.air && s.air[i] < .5 ? .15 : .09, w.squash / SR) : 0, s.air && s.air[i] < .9 ? s.air[i] * .3 : s.airPressure ?? clamp(1 - (w.squash - .03) * 12, 0, 1), t.dirt.tyre[i]); iB.setXYZW(i, b.y / l, b.z / l, t.dirt.tyreWet[i], tyreW);
+      { const S = axS[ax]; a.set(w.hub.x, w.hub.y - S.drop, w.hub.z + (design.hubZ ? design.hubZ(ax, w.hub.y - spec.restHubY) : 0)); if (ONE && !ax) a.sub(SW).applyQuaternion(dq).add(SW); t0.scale(S.k).setPosition(a); } mTyre.setMatrixAt(i, t0); mWheel.setMatrixAt(i, t0);
     }
-    if (design.spare) { const S = design.spare; if (S.tilt) t0.makeRotationFromEuler(eu.set(S.tilt[0], S.tilt[1], S.tilt[2])); else t0.makeRotationY(S.yaw ?? -Math.PI / 2); t0.scale(wScale).setPosition(...S.pos); mTyre.setMatrixAt(NW, t0); mWheel.setMatrixAt(NW, t0); iA.setXYZW(NW, .4, 0, 1, Math.min(.5, t.dirt.body * .6)); iB.setXYZW(NW, -1, 0, t.dirt.wet * .5, tyreW); }
+    if (design.spare) { const S = design.spare; if (S.tilt) t0.makeRotationFromEuler(eu.set(S.tilt[0], S.tilt[1], S.tilt[2])); else t0.makeRotationY(S.yaw ?? -Math.PI / 2); t0.scale(wScale).setPosition(...S.pos); mTyre.setMatrixAt(NR, t0); mWheel.setMatrixAt(NR, t0); iA.setXYZW(NR, .4, 0, 1, Math.min(.5, t.dirt.body * .6)); iB.setXYZW(NR, -1, 0, t.dirt.wet * .5, tyreW); }
     iA.needsUpdate = iB.needsUpdate = true; mTyre.instanceMatrix.needsUpdate = mWheel.instanceMatrix.needsUpdate = true;
     // ---- shocks telescope between frame and axle eyes
     for (let i = 0; i < 4; i++) { const h = shock[i]; b.copy(h.E).applyMatrix4(i > 1 && beam.length ? beam[i & 1].b : axM[i >> 1]); c.subVectors(b, h.T).normalize(); dq.setFromUnitVectors(h.d, c); about(bone[B.SHB + i], h.T, dq); t0.makeRotationFromQuaternion(dq); a.copy(h.E).applyQuaternion(dq); bone[B.SHR + i].copy(t0).setPosition(b.x - a.x, b.y - a.y, b.z - a.z); }
@@ -146,7 +147,7 @@ export async function createTruck(ctx, spec = TRUCK, design = BULLDOG, aoData = 
       dq.setFromAxisAngle(Zp, spin * Math.sign(d.z)); about(bone[p.t], p.A, dq); if (p.from !== undefined) bone[p.t].premultiply(axM[p.from]); bone[p.p].copy(axM[p.ax]).multiply(about(t0, p.E, dq));
     }
     // ---- steering
-    const steer = (W[0].steer + W[1].steer) * .5; about(bone[B.PIT], PITM, dq.setFromAxisAngle(Zp, steer * 1.1)); about(bone[B.WHEEL], SW, dq.setFromAxisAngle(SWa, -steer * 8.5));
+    const steer = (W[0].steer + W[1].steer) * .5; about(bone[B.PIT], PITM, dq.setFromAxisAngle(Zp, steer * 1.1)); about(bone[B.WHEEL], SW, dq.setFromAxisAngle(SWa, -steer * (design.steerRatio ?? 8.5)));
     rpmN += (s.rpm - rpmN) * (1 - Math.exp(-dt * 12)); spdN += (Math.abs(s.speed) * 3.6 - spdN) * (1 - Math.exp(-dt * 8)); const dial = f => (135 - 270 * clamp(f, 0, 1)) * Math.PI / 180;
     about(bone[B.NRPM], DR, dq.setFromAxisAngle(Da, dial(rpmN / (spec.gauge?.rpm || 5000)))); about(bone[B.NSPD], DS, dq.setFromAxisAngle(Da, dial(spdN / (spec.gauge?.kmh || 120))));
     // ---- secondary motion: mud flaps, whip aerial (spring-dampers driven by local acceleration)
@@ -159,14 +160,19 @@ export async function createTruck(ctx, spec = TRUCK, design = BULLDOG, aoData = 
     // ---- wipers run in the rain, park when it stops
     wipOn = uniforms.uWet.value > .18; if (wipOn || wip > .02) { wip += dt * 4.2; if (wip > Math.PI * 2) wip = wipOn ? wip - Math.PI * 2 : 0; } const wa = .5 - .5 * Math.cos(wip); about(bone[B.WIPL], WPL, dq.setFromAxisAngle(WPa, wa * (WD.sweep || 1.92))); about(bone[B.WIPR], WPR, dq);
     if (s.winch.active) bone[B.HOOK].copy(HID); else bone[B.HOOK].identity(); if (t.cargo) bone[B.TOOLBOX].copy(HID); else bone[B.TOOLBOX].identity();
-    lamps(dt, s); t.driver?.update(dt, s, t.cockpit);
+    if (rig) rig(dt, s, W); lamps(dt, s); t.driver?.update(dt, s, t.cockpit);
   };
+  // a design may pose its own moving parts (forks, swing arm, A-arms, trailing arms ...) on top of the standard ones: design.rig(api) returns update(dt, state, wheels)
+  const aimM = new M4(), aimQ = new Q(), ax_ = new V3(), ay_ = new V3(), az_ = new V3(), bx_ = new V3(), by_ = new V3(), bz_ = new V3(), mA_ = new M4(), mB_ = new M4();
+  const rig = design.rig?.({ THREE, B, bone, spec, design, AZ, about, axles: axM, drop: AZ.map((_, i) => axS[i].drop),
+    // rigid move that carries the rest segment A0->B0 onto A1->B1 (starting at A1); keep = a rest direction that stays as close as possible to itself (default: X)
+    link(out, A0, B0, A1, B1, keep) { const k0 = keep || Xp; bx_.subVectors(B0, A0).normalize(); ax_.subVectors(B1, A1).normalize(); bz_.crossVectors(bx_, k0).normalize(); by_.crossVectors(bz_, bx_); az_.crossVectors(ax_, k0).normalize(); ay_.crossVectors(az_, ax_); mA_.makeBasis(ax_, ay_, az_); mB_.makeBasis(bx_, by_, bz_).transpose(); out.multiplyMatrices(mA_, mB_); bx_.copy(A0).applyMatrix4(out); return out.setPosition(A1.x - bx_.x, A1.y - bx_.y, A1.z - bx_.z); } });
   const E = U.uLamp.value; // lamp groups: 2 head 4 DRL 6 indicator 8 fog 9 reverse 10 roof 12 brake 14 tail
   function lamps(dt, s) {
     const L = lampState, on = L.head || L.high; blink = (blink + dt * 1.5) % 1; const turn = L.hazard && blink < .5 ? 1 : 0, brk = s.brake > .04 || s.handbrake ? 1 : 0, kv = s.engineOn ? 1 : .55;
     E[2].setRGB(1, .97, .9).multiplyScalar(on ? 14 * kv : .02); E[4].setRGB(1, .96, .88).multiplyScalar((on ? 2.2 : .35) * kv); E[6].setRGB(1, .52, .10).multiplyScalar(turn * 5); E[8].setRGB(1, .82, .52).multiplyScalar(on ? 5 * kv : 0); E[9].setRGB(1, .97, .92).multiplyScalar(s.gear < 0 ? 5 : 0); E[10].setRGB(.95, .98, 1).multiplyScalar(L.roof ? 16 * kv : 0); E[12].setRGB(1, .035, .012).multiplyScalar(brk ? 7 : on ? .5 : 0); E[14].setRGB(1, .03, .01).multiplyScalar(on ? 1.6 : 0);
     const I = ((L.high ? 80 : 0) + (L.head ? 210 : 0) + (L.roof ? 110 : 0)) * kv * (.12 + .44 * U.uLampOK.value.x + .44 * U.uLampOK.value.y); for (let i = 0; i < beams.length; i++) { const m = beams[i]; m.intensity = I / beams.length; // the emitter sits ~1 m above the lamps: a single unshadowed light at true lamp height grazes the ground so flatly that only tree trunks read
-      const bz = spec.headlights[0][2] - .16; m.position.set(beams.length > 1 ? (i ? .66 : -.66) : 0, 1.55, bz); m.target.position.set(m.position.x * .9, 1.55 - (L.high ? .62 : L.roof && !on ? .8 : 1.05), bz - 10); }
+      const bz = spec.headlights[0][2] - .16, by = spec.ride ? spec.headlights[0][1] + .55 : 1.55; m.position.set(beams.length > 1 ? (i ? .66 : -.66) : 0, by, bz); m.target.position.set(m.position.x * .9, by - (L.high ? .62 : L.roof && !on ? .8 : 1.05), bz - 10); }
     mDash.material.emissiveIntensity = on ? .55 : .05;
   }
   if (design.driver) try { t.driver = await createDriver(design, q, ctx.prop); group.add(t.driver.mesh); stats.driver = t.driver.mesh.geometry.index.count / 3; } catch (e) { console.warn('driver', e); }
