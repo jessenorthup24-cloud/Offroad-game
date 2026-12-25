@@ -63,6 +63,10 @@ export const FRAG = /* glsl */`
 uniform mediump sampler2DArray tAlb; uniform mediump sampler2DArray tNrm; uniform mediump sampler2DArray tMaps;
 uniform mediump sampler2D tSlope; uniform mediump sampler2D tSun; uniform mediump sampler2D tS0; uniform mediump sampler2D tS1; uniform mediump sampler2D tNoise;
 uniform highp vec4 uFocus; uniform float uWet;
+uniform highp vec3 uTruck; uniform vec3 uTruckF;
+// sky light that cannot get under the truck: a soft box in the truck's own axes
+float drUnder( highp vec3 P ){ highp vec2 d = P.xz - uTruck.xz; if( dot( d, d ) > 13. ) return 1.; vec2 e = max( abs( vec2( dot( d, uTruckF.xy ), d.x * uTruckF.y - d.y * uTruckF.x ) ) - vec2( 1.25, .50 ), 0. ); return 1. - uTruckF.z * ( 1. - smoothstep( 0., 1.10, length( e ) ) ); }
+
 varying highp vec3 vP; varying vec3 vOuter;
 float gRough; float gAO; float gSun; float gSpec; float gGlint; vec3 gN; float sLod; float nzS;
 ${strataSrc}
@@ -89,12 +93,12 @@ ${Array.from({ length: 12 }, (_, i) => block(i)).join('')}
   col *= mix( 1., .46, wet * poro ); rough = mix( rough, rough * .55, wet * .8 ); spec = mix( spec, 1., wet );
   float ice = aux.b * inn; if( ice > .02 ){ float drift = smoothstep( .47, .60, nzA.r * .6 + nzC.r * .25 + nzB.g * .2 - churn * .2 ), ck = smoothstep( .3, .7, ice ) * ( 1. - drift ); vec3 ic = mix( vec3( .022, .042, .050 ), vec3( .15, .19, .205 ), smoothstep( .35, .7, nzC.g ) * .55 ) + smoothstep( .93, .985, nzA.b ) * vec3( .34, .38, .40 ); col = mix( col, ic, ck ); rough = mix( rough, .14, ck ); spec = mix( spec, 1., ck ); g *= 1. - ck * .96; sl *= 1. - ck * .9; }
   gN = normalize( normalize( vec3( -sl.x, 1., -sl.y ) ) + g * mix( .95, .55, farK ) ); if( film > 0. ){ gN = normalize( mix( gN, vec3( 0., 1., 0. ), film ) ); col = mix( col, col * .55 + vec3( .012, .010, .007 ), film ); rough = mix( rough, .08, film ); spec = mix( spec, 1., film ); }
-  gAO = ( .30 + .70 * mix( bs.z, 1., outer ) ) * mix( 1., .70 + .30 * smoothstep( .05, .6, mh ), .8 ) * ( 1. - .30 * press ); gRough = clamp( rough, .06, 1. ); gSpec = spec; gSun = mix( texture( tSun, muv ).r, 1., outer ); gGlint = 0.;
+  gAO = ( .30 + .70 * mix( bs.z, 1., outer ) ) * mix( 1., .70 + .30 * smoothstep( .05, .6, mh ), .8 ) * ( 1. - .30 * press ); gRough = clamp( rough, .06, 1. ); gSpec = spec; gSun = mix( texture( tSun, muv ).r, 1., outer ); gGlint = 0.; gAO *= drUnder( P );
 }
 `;
 export function liteMaterial(ctx, tex, U, patchFragment) {
   const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 }); m.name = 'terrain-lite'; const names = ['tAlb', 'tNrm', 'tMaps', 'tSlope', 'tSun', 'tS0', 'tS1', 'tNoise'];
-  m.onBeforeCompile = s => { for (const k of names) s.uniforms[k] = { value: tex[k] }; s.uniforms.uFocus = U.uFocus; s.uniforms.uWet = ctx.uniforms.uWet; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aOuter; varying highp vec3 vP; varying vec3 vOuter;').replace('#include <begin_vertex>', 'vec3 transformed = position; vP = position; vOuter = aOuter;'); s.fragmentShader = patchFragment(s.fragmentShader, FRAG); };
+  m.onBeforeCompile = s => { for (const k of names) s.uniforms[k] = { value: tex[k] }; s.uniforms.uFocus = U.uFocus; s.uniforms.uWet = ctx.uniforms.uWet; s.uniforms.uTruck = ctx.uniforms.uTruck; s.uniforms.uTruckF = ctx.uniforms.uTruckF; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aOuter; varying highp vec3 vP; varying vec3 vOuter;').replace('#include <begin_vertex>', 'vec3 transformed = position; vP = position; vOuter = aOuter;'); s.fragmentShader = patchFragment(s.fragmentShader, FRAG); };
   m.customProgramCacheKey = () => 'deeprut-terrain-lite'; return m;
 }
 export function basicMaterial(canvas) { const t = new THREE.CanvasTexture(canvas); t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = 4; const m = new THREE.MeshStandardMaterial({ map: t, roughness: .95, metalness: 0 }); m.name = 'terrain-basic'; return m; }

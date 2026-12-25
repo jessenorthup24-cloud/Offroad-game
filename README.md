@@ -2,6 +2,8 @@
 
 Off-road driving in the browser: eight trucks to earn, five regions, deformable mud, a winch, trailer hauls, rescue calls, and fuel you have to plan for. It installs as an app and plays offline.
 
+Every truck has a driver who steers, works the pedals and looks where he is going. Plays with touch, keyboard or a game controller (all menus included). Music is CC0 and can be switched off in Settings.
+
 **Play:** https://jessenorthup24-cloud.github.io/Offroad-game/
 
 ## Install

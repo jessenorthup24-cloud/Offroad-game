@@ -44,6 +44,9 @@ ${COMMON}
 const float TILEM[12] = ${arr(0)}; const float ROUGH[12] = ${arr(1)}; const float NSTR[12] = ${arr(2)}; const float PORO[12] = ${arr(3)}; const float SPEC[12] = ${arr(4)};
 const vec3 TONE[12] = vec3[12]( vec3(.80,.84,.86), vec3(1.02,.93,.74), vec3(.92,.95,1.), vec3(1.), vec3(.96,.98,1.), vec3(.84,.83,.83), vec3(.88,.98,1.08), vec3(.93,.98,1.04), vec3(1.,.97,.97), vec3(1.), vec3(1.30,1.36,1.42), vec3(1.28,1.34,1.42) );
 const float SAT[12] = float[12]( .62, .86, .74, .8, .8, .8, .84, .84, .9, 1., .30, .30 );
+uniform highp vec3 uTruck; uniform vec3 uTruckF;
+// sky light that cannot get under the truck: a soft box in the truck's own axes
+float drUnder( highp vec3 P ){ highp vec2 d = P.xz - uTruck.xz; if( dot( d, d ) > 13. ) return 1.; vec2 e = max( abs( vec2( dot( d, uTruckF.xy ), d.x * uTruckF.y - d.y * uTruckF.x ) ) - vec2( 1.25, .50 ), 0. ); return 1. - uTruckF.z * ( 1. - smoothstep( 0., 1.10, length( e ) ) ); }
 float gRough, gAO, gSun, gSpec, gGlint; vec3 gN;
 float lodF, lodI; vec4 nzA;                       // texture-scale level (log distance), its crossfade; low-frequency noise
 
@@ -134,6 +137,7 @@ void terrainSurface( out vec3 col ){
   if( film > 0. ){ vec2 rp = ( texture( tNoise, P.xz * .55 + uTime * .02 ).rg - .5 ) * ( .03 + .12 * uWet ); gN = normalize( mix( gN, vec3( rp.x, 1., rp.y ), film ) ); col = mix( col, col * .55 + vec3( .012, .010, .007 ), film ); rough = mix( rough, .06, film ); spec = mix( spec, 1., film ); }
   gAO = .30 + .70 * gAO; gAO *= mix( 1., .70 + .30 * smoothstep( .05, .6, mh ), .8 ) * ( 1. - .30 * press ); gRough = clamp( rough, .05, 1. ); gSpec = spec;
   gSun = mix( texture( tSun, muv ).r, 1., outer );
+  gAO *= drUnder( P );
   gGlint = 0.; if( snow > .3 && dist < 45. ){ vec2 cp = P.xz * 95.; vec2 ci = floor( cp ); vec3 h3 = fract( sin( vec3( dot( ci, vec2( 12.99, 78.23 ) ), dot( ci, vec2( 39.35, 11.13 ) ), dot( ci, vec2( 73.16, 52.24 ) ) ) ) * 43758.55 ); vec3 mn = normalize( vec3( h3.x - .5, .45, h3.y - .5 ) ), hv = normalize( uSunDir + normalize( cameraPosition - P ) ); gGlint = snow * smoothstep( .985, .999, dot( mn, hv ) ) * smoothstep( .45, .1, length( fract( cp ) - .5 ) ) * smoothstep( 30., 8., dist ) * 2.2; }
 }
 `;

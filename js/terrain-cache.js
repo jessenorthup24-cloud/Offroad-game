@@ -51,6 +51,9 @@ const DRAW = /* glsl */`
 precision mediump sampler2DArray;
 uniform sampler2D tA0, tB0, tA1, tB1, tA2, tB2, tW, tSlope, tSun, tNoise; uniform sampler2DArray tAlb; uniform highp vec4 uC01; uniform highp vec2 uC2; uniform float uWet; uniform vec3 uIrrU, uIrrD, uIrrS;
 varying highp vec3 vP; varying vec3 vOuter; float gRough, gAO, gSun, gGloss; vec3 gN; float nzS, sLod;
+uniform highp vec3 uTruck; uniform vec3 uTruckF;
+// sky light that cannot get under the truck: a soft box in the truck's own axes
+float drUnder( highp vec3 P ){ highp vec2 d = P.xz - uTruck.xz; if( dot( d, d ) > 13. ) return 1.; vec2 e = max( abs( vec2( dot( d, uTruckF.xy ), d.x * uTruckF.y - d.y * uTruckF.x ) ) - vec2( 1.25, .50 ), 0. ); return 1. - uTruckF.z * ( 1. - smoothstep( 0., 1.10, length( e ) ) ); }
 ${strataSrc}
 float inside( highp vec2 p, highp vec2 c, float r ){ highp vec2 d = abs( p - c ); return 1. - smoothstep( r * .88, r, max( d.x, d.y ) ); }
 void terrainSurface( out vec3 col ){
@@ -66,7 +69,7 @@ void terrainSurface( out vec3 col ){
   float sl = length( sm ); if( sl > .66 && dist < 900. ){ vec4 nz = texture2D( tNoise, P.xz * .031 ); float st = smoothstep( .80, 1.05, sl + .25 * ( nz.r - .5 ) ); if( st > .01 ){ bool sx = abs( sm.x ) > abs( sm.y ); highp vec2 q = vec2( sx ? P.z : P.x, -P.y ) * .14; float L = B.w < .25 ? 6. : B.w < .75 ? 5. : 10.; vec3 a = texture( tAlb, vec3( q, L ) ).rgb, a2 = texture( tAlb, vec3( q.yx * .19 + .3, L ) ).rgb; a = mix( a, a2, .35 + .45 * smoothstep( 30., 160., dist ) ); nzS = nz.r; sLod = max( 0., log2( dist / 30. ) );
     if( L > 5.5 && L < 6.5 ) a = strata( P.y, P.xz, a ) * vec3( .88, .98, 1.08 ); else if( L > 9. ) a = vec3( dot( a, vec3( .4 ) ) ) * 1.3; else a *= .84; a *= .8 + .4 * nz.g; col = mix( col, a, st ); float lum = dot( a, vec3( .33 ) ); gN = normalize( mix( gN, nf + .8 * vec3( dFdx( lum ), 0., dFdy( lum ) ), st ) ); gAO *= mix( 1., .65 + 1.1 * lum, st ); gRough = mix( gRough, .85, st ); } }
   float bright = dot( col, vec3( .33 ) ), dry = smoothstep( .75, .5, bright ); col *= mix( 1., .60, uWet * dry ); gRough = mix( gRough, gRough * .5, uWet * dry * .8 );
-  gGloss = smoothstep( .62, .10, gRough ); gSun = mix( texture2D( tSun, muv ).r, 1., outer ); }
+  gGloss = smoothstep( .62, .10, gRough ); gSun = mix( texture2D( tSun, muv ).r, 1., outer ); gAO *= drUnder( P ); }
 `;
 const LIGHT = /* glsl */`
 void RE_Direct_Ground( const in IncidentLight l, const in vec3 p, const in vec3 n, const in vec3 v, const in vec3 cn, const in LambertMaterial m, inout ReflectedLight r ){ float d = saturate( dot( n, l.direction ) ); r.directDiffuse += d * l.color * RECIPROCAL_PI * m.diffuseColor * mix( 1., gAO, .35 );
@@ -77,10 +80,10 @@ void RE_Direct_Ground( const in IncidentLight l, const in vec3 p, const in vec3 
 export function cachedMaterial(ctx, tex, U, cache) {
   const m = new THREE.MeshLambertMaterial(); m.name = 'terrain-cached'; const L = cache.L;
   const uC01 = { value: new THREE.Vector4() }, uC2 = { value: new THREE.Vector2() }; m.userData.sync = () => { uC01.value.set(L[0].ctr.x, L[0].ctr.y, L[1].ctr.x, L[1].ctr.y); uC2.value.copy(L[2].ctr); };
-  m.onBeforeCompile = s => { L.forEach((l, i) => { s.uniforms['tA' + i] = { value: l.rt.textures[0] }; s.uniforms['tB' + i] = { value: l.rt.textures[1] }; }); Object.assign(s.uniforms, { tW: { value: cache.world.texture }, uC01, uC2, uWet: ctx.uniforms.uWet, uIrrU: LIT.up, uIrrD: LIT.down, uIrrS: LIT.side }); for (const k of ['tSlope', 'tSun', 'tNoise', 'tAlb']) s.uniforms[k] = { value: tex[k] };
+  m.onBeforeCompile = s => { L.forEach((l, i) => { s.uniforms['tA' + i] = { value: l.rt.textures[0] }; s.uniforms['tB' + i] = { value: l.rt.textures[1] }; }); Object.assign(s.uniforms, { tW: { value: cache.world.texture }, uC01, uC2, uWet: ctx.uniforms.uWet, uTruck: ctx.uniforms.uTruck, uTruckF: ctx.uniforms.uTruckF, uIrrU: LIT.up, uIrrD: LIT.down, uIrrS: LIT.side }); for (const k of ['tSlope', 'tSun', 'tNoise', 'tAlb']) s.uniforms[k] = { value: tex[k] };
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aOuter; varying highp vec3 vP; varying vec3 vOuter;').replace('#include <begin_vertex>', 'vec3 transformed = position; vP = position; vOuter = aOuter;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + DRAW).replace('#include <map_fragment>', 'vec3 tCol; terrainSurface( tCol ); diffuseColor.rgb = tCol;').replace('#include <normal_fragment_begin>', 'vec3 normal = normalize( ( viewMatrix * vec4( gN, 0. ) ).xyz ); vec3 nonPerturbedNormal = normal; float faceDirection = 1.;').replace('#include <normal_fragment_maps>', '').replace('#include <lights_lambert_pars_fragment>', '#include <lights_lambert_pars_fragment>\n' + LIGHT)
       .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace(/getDirectionalLightInfo\(\s*directionalLight,\s*directLight\s*\);/g, '$& directLight.color *= gSun;') + `\n irradiance += 1.35 * mix( uIrrD, uIrrU, .5 + .5 * gN.y ) + uIrrS * max( 0., dot( gN.xz, normalize( uFogSun.xz + 1e-4 ) ) ) * .6;`)
-      .replace('#include <aomap_fragment>', `{ vec3 al = material.diffuseColor, k1 = 2.0404 * al - .3324, k2 = -4.7951 * al + .6417, k3 = 2.7552 * al + .6903; reflectedLight.indirectDiffuse *= max( vec3( gAO ), ( ( gAO * k1 + k2 ) * gAO + k3 ) * gAO ); if( gGloss > .01 ){ vec3 V = normalize( cameraPosition - vP ), R = reflect( -V, gN ); float f = .03 + .75 * pow( 1. - saturate( dot( V, gN ) ), 5. ); reflectedLight.directDiffuse += mix( fogColor, uIrrU * RECIPROCAL_PI, smoothstep( 0., .6, R.y ) ) * smoothstep( -.02, .32, R.y ) * f * gGloss * gAO; } }`); };
+      .replace('#include <aomap_fragment>', `{ vec3 al = material.diffuseColor, k1 = 2.0404 * al - .3324, k2 = -4.7951 * al + .6417, k3 = 2.7552 * al + .6903; reflectedLight.indirectDiffuse *= max( vec3( gAO ), ( ( gAO * k1 + k2 ) * gAO + k3 ) * gAO ); reflectedLight.directDiffuse *= .62 + .38 * gAO; if( gGloss > .01 ){ vec3 V = normalize( cameraPosition - vP ), R = reflect( -V, gN ); float f = .03 + .75 * pow( 1. - saturate( dot( V, gN ) ), 5. ); reflectedLight.directDiffuse += mix( fogColor, uIrrU * RECIPROCAL_PI, smoothstep( 0., .6, R.y ) ) * smoothstep( -.02, .32, R.y ) * f * gGloss * gAO; } }`); };
   m.customProgramCacheKey = () => 'deeprut-terrain-cached'; return m;
 }
