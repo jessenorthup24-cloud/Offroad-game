@@ -48,7 +48,7 @@ export const ENGINE = { cyl: 8, redline: 3900, size: .9, clatter: .85, turbo: .8
 
 const nk = Math.hypot(1, SCREEN_K);
 export const DESIGN = {
-  id: 'dustback', body, chassis, interior, wheel, HARD, KINGPIN, WHEEL_C, WHEEL_TILT, DIAL,
+  id: 'dustback', driver: { who: 'dean', seat: .325, back: [.300, .300], floor: .03, toe: -.58, eye: [1.050, .06], r: .200 }, body, chassis, interior, wheel, HARD, KINGPIN, WHEEL_C, WHEEL_TILT, DIAL,
   spare: { pos: [.33, .60, .813], yaw: Math.PI / 2 },
   flaps: [[-.09, ZF + .600], [-.09, ZF + .600], [-.02, ZR + .600], [-.02, ZR + .600]],
   wipers: { axis: [0, -SCREEN_K / nk, 1 / nk], L: [-.50, .775, -.615], R: [.18, .775, -.625], sweep: 1.75 },

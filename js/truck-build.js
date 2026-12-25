@@ -10,7 +10,8 @@ import { buildTyre, buildWheel } from './truck-wheel.js';
 
 // The original Bulldog. Other vehicles export an object of the same shape (see js/vehicles/README.md).
 export const BULLDOG = { id: 'bulldog', body: buildBody, chassis: buildChassis, interior: buildInterior, tyre: buildTyre, wheel: buildWheel, HARD, KINGPIN, WHEEL_C, WHEEL_TILT, DIAL, spare: { pos: [.17, .455, 2.462], yaw: -Math.PI / 2 },
-  flaps: [[-.02, TRUCK.frontZ + .625], [-.02, TRUCK.frontZ + .625], [.03, TRUCK.rearZ + .635], [.03, TRUCK.rearZ + .635]], wipers: { axis: [0, -.287, .958], L: [-.50, .868, -.65], R: [.18, .868, -.665], sweep: 1.92 }, cargo: { pos: [0, 0, 0], scale: 1 } };
+  flaps: [[-.02, TRUCK.frontZ + .625], [-.02, TRUCK.frontZ + .625], [.03, TRUCK.rearZ + .635], [.03, TRUCK.rearZ + .635]], wipers: { axis: [0, -.287, .958], L: [-.50, .868, -.65], R: [.18, .868, -.665], sweep: 1.92 }, cargo: { pos: [0, 0, 0], scale: 1 },
+  driver: { who: 'cole', seat: .425, back: [.225, .240], floor: .02, toe: -.62, eye: [1.215, .02], r: .188 } };   // who drives, and the cab he has to fit (js/driver.js)
 
 export function buildAll(detail, D_ = BULLDOG) {
   const G = { P: new Geo(detail), O: new Geo(detail), L: new Geo(detail), W: new Geo(detail), D: new Geo(1), T: new Geo(detail), R: new Geo(detail) };

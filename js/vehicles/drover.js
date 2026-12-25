@@ -10,7 +10,7 @@ import { buildTyre, buildWheel } from './drover-wheel.js';
 export const SPEC = { ...BASE, tune: TUNE_ };
 export { ENGINE };
 export const DESIGN = {
-  id: 'drover', body: G => { buildBody(G); buildKit(G); }, chassis: buildChassis, interior: buildInterior, tyre: buildTyre, wheel: buildWheel,
+  id: 'drover', driver: { who: 'walt', seat: .225, back: [.150, .185], floor: .02, toe: -.66, eye: [.980, -.06], r: .205, fwd: .03 }, body: G => { buildBody(G); buildKit(G); }, chassis: buildChassis, interior: buildInterior, tyre: buildTyre, wheel: buildWheel,
   HARD, KINGPIN, WHEEL_C, WHEEL_TILT, DIAL, spare: { pos: [.165, .44, 2.258], yaw: -Math.PI / 2 }, flaps: FLAPS, wipers: WIPERS,
   // mission loads ride on the roof platform behind the cases, scaled to its width
   cargo: { pos: [0, 1.378, .12], scale: .62, timber: { pos: [0, 1.055, -.02], scale: .62 } },

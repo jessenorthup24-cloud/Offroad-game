@@ -2,7 +2,7 @@
 // The whole opaque truck is one mesh with rigid bones, plus clearcoat panels, glass, lamps, printed dials, instanced tyres and wheels.
 import * as THREE from 'three';
 import { TRUCK, SURFACE } from './config.js';
-import { clamp, smooth } from './noise.js';
+import { createDriver } from './driver.js'; import { clamp, smooth } from './noise.js';
 import { BONE as B, M } from './truck-parts.js';
 import { buildAll, buildShadow, exposureFor, wheelExposure, BULLDOG } from './truck-build.js';
 import { createTruckMaterials, dashAtlas, beamCookie } from './truck-mat.js';
@@ -159,7 +159,7 @@ export async function createTruck(ctx, spec = TRUCK, design = BULLDOG, aoData = 
     // ---- wipers run in the rain, park when it stops
     wipOn = uniforms.uWet.value > .18; if (wipOn || wip > .02) { wip += dt * 4.2; if (wip > Math.PI * 2) wip = wipOn ? wip - Math.PI * 2 : 0; } const wa = .5 - .5 * Math.cos(wip); about(bone[B.WIPL], WPL, dq.setFromAxisAngle(WPa, wa * (WD.sweep || 1.92))); about(bone[B.WIPR], WPR, dq);
     if (s.winch.active) bone[B.HOOK].copy(HID); else bone[B.HOOK].identity(); if (t.cargo) bone[B.TOOLBOX].copy(HID); else bone[B.TOOLBOX].identity();
-    lamps(dt, s);
+    lamps(dt, s); t.driver?.update(dt, s, t.cockpit);
   };
   const E = U.uLamp.value; // lamp groups: 2 head 4 DRL 6 indicator 8 fog 9 reverse 10 roof 12 brake 14 tail
   function lamps(dt, s) {
@@ -169,6 +169,7 @@ export async function createTruck(ctx, spec = TRUCK, design = BULLDOG, aoData = 
       const bz = spec.headlights[0][2] - .16; m.position.set(beams.length > 1 ? (i ? .66 : -.66) : 0, 1.55, bz); m.target.position.set(m.position.x * .9, 1.55 - (L.high ? .62 : L.roof && !on ? .8 : 1.05), bz - 10); }
     mDash.material.emissiveIntensity = on ? .55 : .05;
   }
+  if (design.driver) try { t.driver = await createDriver(design, q, ctx.prop); group.add(t.driver.mesh); stats.driver = t.driver.mesh.geometry.index.count / 3; } catch (e) { console.warn('driver', e); }
   const rest = (await import('./mock.js')).mockVehicleState; t.setUpgrades({}); { const m = rest(spec); m.wheels.forEach((w, i) => w.hub.set((i & 1 ? .5 : -.5) * spec.track, spec.restHubY, AZ[i >> 1])); t.update(0, m, null); }
   // frees the geometry and textures of a vehicle that is being swapped out. Materials go last so the replacement can reuse their compiled programs.
   t.dispose = () => { scene.remove(group); const M_ = new Set(); group.traverse(o => { o.geometry?.dispose(); if (o.material) M_.add(o.material); if (o.customDepthMaterial) M_.add(o.customDepthMaterial); if (o.isInstancedMesh) o.dispose(); }); for (const m of M_) m.dispose(); for (const x of [grime, mudn, tyre, atlas, beams[0]?.map]) x?.dispose(); };

@@ -1,4 +1,4 @@
-// Tarantula bodywork: a bent-tube space frame painted in the body colour, five flat panels, a bare alloy roof, light pods, whips and a driver.
+// Tarantula bodywork: a bent-tube space frame painted in the body colour, five flat panels, a bare alloy roof, light pods, and whips.
 import { v3 } from '../truck-geo.js';
 import { M, BONE } from '../truck-parts.js';
 import { C, R1, R2, sideX } from './tarantula-parts.js';
@@ -10,7 +10,7 @@ export const FLAPS = [[-.02, ZF + .6], [-.02, ZF + .6], [.02, ZR + .6], [.02, ZR
 
 export function buildBody(G) {
   const { P, O, L } = G, lo = O.detail < .7, both = (g, fn) => g.both(fn);
-  frame(P, both, lo); panels(P, O, both, lo); lamps(O, L, both, lo); kit(P, O, both, lo); driver(P, O, both, lo); O.at([0, .012, .165], null, () => winch(O, lo));
+  frame(P, both, lo); panels(P, O, both, lo); lamps(O, L, both, lo); kit(P, O, both, lo); O.at([0, .012, .165], null, () => winch(O, lo));
 }
 
 function frame(P, both, lo) {
@@ -85,26 +85,4 @@ function kit(P, O, both, lo) {
     O.blend(0, BONE.ANT, (x, y) => w(y), 0, () => { O.use(s < 0 ? C.belt : C.flagA).tube(Array.from({ length: n + 1 }, (_, i) => [A[0], A[1] + .10 + H * i / n, A[2] + .04 * (i / n) ** 2]), .0042, { seg: 5, f: 0, rad: t => 1.2 - .5 * t }); const y1 = A[1] + .10 + H - .02, h = .235, len = .40;
       O.use(s < 0 ? C.satin : M.paint).grid(lo ? 5 : 12, lo ? 1 : 3, (u, v, o) => o.set(A[0] + .030 * Math.sin(u * 6.5 + 1) * u, y1 - h * (.5 + (v - .5) * (1 - u)) - .035 * u * u, A[2] + .045 + len * u), [1, 0, 0], { two: true });
       O.use(s < 0 ? M.paint : C.satin).grid(lo ? 3 : 6, 1, (u, v, o) => o.set(A[0] + .030 * Math.sin(u * .45 * 6.5 + 1) * u * .45 + .002 * s, y1 - h * (.5 + (v - .5) * .42 * (1 - u)) - .035 * (u * .45) ** 2, A[2] + .050 + len * .45 * u), [s, 0, 0]); }); }
-}
-
-// belted in, helmet on, both hands on the wheel
-function driver(P, O, both, lo) {
-  const X = -.31, limb = (g, p, r, m, rad) => g.use(m).tube(p.map(q => [X + q[0], q[1], q[2]]), r, { seg: lo ? 7 : 12, f: .09, bend: 6, rad });
-  const spine = [[.180, .110, .140, .100], [.260, .165, .160, .112], [.400, .205, .158, .108], [.540, .235, .176, .116], [.650, .262, .190, .108], [.715, .280, .172, .088], [.755, .288, .100, .070], [.780, .290, .062, .058]]; // y, z, half width, half depth
-  O.use(C.suit).grid(lo ? 10 : 22, lo ? 7 : 14, (u, v, o) => { const q = v * (spine.length - 1), i = Math.min(spine.length - 2, Math.floor(q)), f = q - i, s = f * f * (3 - 2 * f), L = k => spine[i][k] + (spine[i + 1][k] - spine[i][k]) * (k > 1 ? s : f), a = u * 6.2832, c = Math.cos(a), n = Math.sin(a); o.set(X + L(2) * Math.sign(c) * Math.abs(c) ** .8, L(0), L(1) + L(3) * Math.sign(n) * Math.abs(n) ** .8); }, (p, n) => n.set(p.x - X, 0, p.z - .21).normalize());
-  O.use(C.suitLt).rbox(X, .610, .132, .060, .040, .012, .004);
-  for (const s of [-1, 1]) {
-    limb(O, [[s * .150, .668, .282], [s * .215, .640, .250], [s * .262, .470, .075], [s * .205, .505, -.055], [s * .163, .545, -.140]], .056, C.suit, t => 1.02 - .42 * t); limb(O, [[s * .232, .560, .165], [s * .258, .490, .092]], .0565, C.suitLt, t => .95 - .12 * t);
-    O.at([X + s * .160, .553, -.152], [-.44, 0, s * -.25], g => { g.use(C.glove).rbox(0, 0, .010, .058, .084, .062, .022); for (let i = 0; i < (lo ? 0 : 4); i++) g.rbox(-s * .018, .027 - i * .019, -.022, .058, .017, .036, .008); });
-    limb(O, [[s * .080, .235, .130], [s * .105, .285, -.020], [s * .125, .345, -.250], [s * .115, .180, -.420], [s * .105, .030, -.515]], .082, C.suit, t => 1.02 - .42 * t); O.use(C.suitLt).at([X + s * .125, .352, -.262], [-.5, 0, 0], g => g.rbox(0, .018, 0, .104, .070, .100, .030));
-    O.at([X + s * .105, .010, -.560], [-.55, 0, 0], g => { g.use(C.glove).rbox(0, .010, -.030, .084, .070, .230, .026); g.use(M.rubber).rbox(0, -.028, -.030, .086, .014, .236, .005); });
-    // harness over the chest
-    for (const [a, b] of [[[s * .105, .752, .262], [s * .092, .690, .160]], [[s * .092, .690, .160], [s * .078, .560, .117]], [[s * .078, .560, .117], [s * .055, .400, .088]], [[s * .055, .400, .088], [s * .020, .300, .050]]]) O.use(C.belt).bar([X + a[0], a[1], a[2]], [X + b[0], b[1], b[2]], .006, .046, .001, [1, 0, 0]); O.bar([X + s * .172, .240, .130], [X + s * .020, .300, .070], .006, .044, .001, [0, 1, .5]);
-  }
-  O.use(M.zinc).at([X, .306, .044], [1.2, 0, 0], g => g.cyl(.030, .016, 14)); O.use(C.glove).at([X, .778, .286], null, g => g.lathe([[.115, -.034], [.122, -.010], [.112, .022], [.080, .030]], lo ? 12 : 22));
-  // helmet: shell, chin bar, visor, peak and a stripe in the car's colour
-  const c = v3(X, .912, .272), sh = (yaw, pit, k = 1, o) => { const cp = Math.cos(pit), jaw = pit < 0 ? 1 - .16 * Math.sin(-pit) ** 2 : 1; return o.set(c.x + .122 * k * cp * Math.sin(yaw) * jaw, c.y + .142 * k * Math.sin(pit), c.z - .148 * k * cp * Math.cos(yaw) * (Math.cos(yaw) > 0 && pit < -.1 ? 1 + .12 * Math.sin(-pit - .1) : 1)); }, out = (p, n) => n.copy(p).sub(c).normalize();
-  P.use(C.helmet).grid(lo ? 16 : 34, lo ? 9 : 18, (u, v, o) => sh(u * 6.2832, -1.05 + v * 2.62, 1, o), out); P.use(M.paint).grid(2, lo ? 9 : 18, (u, v, o) => { const a = .55 + v * 2.4, w = (u - .5) * .060; o.set(c.x + w, c.y + .1435 * Math.sin(a), c.z - .1495 * Math.cos(a)); }, out);
-  O.use(C.visor).grid(lo ? 8 : 18, lo ? 3 : 6, (u, v, o) => sh((u - .5) * 2.5, -.20 + v * .60, 1.022, o), out); O.use(C.satin).grid(lo ? 8 : 18, 1, (u, v, o) => { sh((u - .5) * 1.7, .44, 1.02, o); o.z -= v * .050 * Math.cos((u - .5) * 1.7); o.y += v * .008; }, [0, 1, 0], { two: true });
-  if (!lo) for (let i = 0; i < 5; i++) O.use(M.voidBlack).at([c.x - .030 + i * .015, c.y - .088, c.z - .1455], [.35, 0, 0], g => g.rbox(0, 0, 0, .006, .022, .004, .001));
 }

@@ -3,3 +3,9 @@ WORLD TEAM (sky, vegetation, rocks, props, post)
 - assets/world/leaf_a.webp, leaf_n.webp: foliage cards assembled and rendered by tools/world_bake.py. Twig photographs (pine, aspen) from EZ-Tree by Daniel Greenheck, MIT licence, https://github.com/dgreenheck/ez-tree . All grasses, reeds, ferns, palm, sage and heath leaves are modelled in the bake script (original work).
 - assets/world/surf_a.webp, surf_n.webp: built by tools/world_surf.py. Bark layers: Bark004, Bark012, Bark015 from ambientCG.com (CC0 1.0) and birch bark from texturecan.com (listed as source in the EZ-Tree repository; CC0 per that site, not re-checked here), obtained through the EZ-Tree repository. Planks, end grain, corrugated sheet, rust, canvas, concrete, paint and shingles are synthesised (original work).
 - Rocks, trees, buildings, clouds and sky are generated in code. AgX tone curve: Troy Sobotka, polynomial fit as published in three.js (MIT).
+
+MUSIC
+- assets/music/*.ogg: "50 Over the Speed Limit", "Mutant Club", "Funky Pop", "Day Dreams" (album Power Pop!), "A Little Shade", "Small Towns Smaller Lives", "Winter Blues" by HoliznaCC0, https://freemusicarchive.org/music/holiznacc0 , CC0 1.0 Universal (public domain). Levelled and re-encoded.
+
+DRIVERS
+- assets/drivers/*: bodies, skins, clothes and hats derived from MakeHuman (http://www.makehumancommunity.org), CC0 1.0, released by Data Collection AB, Joel Palmius and Jonas Hauquier; taken from the npm package ara3d-data. Reshaped, re-coloured, posed and packed by tools/drivers. Caps, helmet, headset, glasses and belts are original work.

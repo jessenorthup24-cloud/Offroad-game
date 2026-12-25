@@ -26,6 +26,9 @@ self.addEventListener('activate', e => e.waitUntil((async () => {
 self.addEventListener('message', e => { if (e.data === 'apply') self.skipWaiting(); if (e.data === 'heal') e.waitUntil(fill().then(() => tell({ type: 'offline-ready', build: BUILD }), () => tell({ type: 'incomplete' }))); }); // heal: other apps on the same github.io address can clear this cache
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url); if (e.request.method !== 'GET' || !(u.origin + u.pathname).startsWith(BASE)) return;
-  let p = decodeURIComponent((u.origin + u.pathname).slice(BASE.length)); if (e.request.mode === 'navigate' && (p === '' || p === 'index.html')) p = 'index.html'; if (!Object.hasOwn(FILES, p)) return;
+  let p = decodeURIComponent((u.origin + u.pathname).slice(BASE.length)); if (e.request.mode === 'navigate' && (p === '' || p === 'index.html')) p = 'index.html'; 
+  // music is only kept once it has been played; it is not part of the install
+  if (p.startsWith('assets/music/')) { e.respondWith((async () => { const c = await caches.open('deeprut-music'), hit = await c.match(BASE + p); if (hit) return hit; const r = await fetch(e.request); if (r.status === 200) await c.put(BASE + p, r.clone()); return r; })()); return; }
+  if (!Object.hasOwn(FILES, p)) return;
   e.respondWith((async () => { const c = await caches.open(CACHE), hit = await c.match(key(p)); if (hit) return hit; try { const r = await grab(p); await c.put(key(p), r.clone()); return r; } catch { return fetch(e.request); } })());
 });
