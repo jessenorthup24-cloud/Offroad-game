@@ -1,4 +1,5 @@
 // Vegetation: deterministic placement of trees and shrubs for all biomes, near LODs + impostors, colliders, falling trees, winch anchors.
+import { courseDist } from './courses.js';
 import * as THREE from 'three'; import { WORLD,POIS,TRAILS,BIOME,LAYER } from './config.js'; import { Simplex,mulberry,clamp,lerp,sat,smooth,hash2 } from './noise.js';
 import { TREES,VEG,leafMaterial,leafDepth,lod1,barkMaterial,barkDepth } from './env-trees.js'; import { Scatter,ST } from './env-scatter.js'; import { bakeImpostors,impostorField } from './env-impostor.js';
 const V3=THREE.Vector3; const KI=Object.fromEntries(TREES.map((t,i)=>[t.k,i]));
@@ -7,7 +8,7 @@ const V3=THREE.Vector3; const KI=Object.fromEntries(TREES.map((t,i)=>[t.k,i]));
 export function trailField(paths,raw=false){ const N=544,C=4,H=N*C/2,F=new Float32Array(N*N).fill(60); const stamp=(x,z,w)=>{ const r=9; for(let v=-r;v<=r;v++)for(let s=-r;s<=r;s++){ const gi=((x+H)/C|0)+s,gj=((z+H)/C|0)+v; if(gi<0||gj<0||gi>=N||gj>=N)continue; const D=Math.hypot(gi*C+C/2-H-x,gj*C+C/2-H-z)-w/2,o=gj*N+gi; if(D<F[o])F[o]=D; } };
   if(paths){ for(const p of paths)for(let i=0;i<p.n;i+=2)stamp(p.x[i],p.z[i],raw?0:p.w); } else for(const T of TRAILS){ const p=T.pts; for(let i=0;i<p.length-1;i++){ const a=p[i-1]||p[i],b=p[i],c=p[i+1],d=p[i+2]||c,n=Math.max(2,Math.hypot(c[0]-b[0],c[1]-b[1])/3|0); for(let k=0;k<n;k++){ const t=k/n,u=t*t,w=u*t,q=j=>.5*(2*b[j]+(c[j]-a[j])*t+(2*a[j]-5*b[j]+4*c[j]-d[j])*u+(3*b[j]-a[j]-3*c[j]+d[j])*w),x=q(0),z=q(1); stamp(x,z,raw?0:T.w); } } }
   return (x,z)=>{ const u=(x+H)/C-.5,v=(z+H)/C-.5,i=u|0,j=v|0; if(i<0||j<0||i>=N-1||j>=N-1)return 60; const a=u-i,b=v-j,o=j*N+i; return (F[o]*(1-a)+F[o+1]*a)*(1-b)+(F[o+N]*(1-a)+F[o+N+1]*a)*b; }; }
-export const padDist=(x,z)=>{ let m=1e9; for(const p of POIS){ const d=Math.hypot(x-p.x,z-p.z)-p.r; if(d<m)m=d; } return m; };
+export const padDist=(x,z)=>{ let m=1e9; for(const p of POIS){ const d=Math.hypot(x-p.x,z-p.z)-p.r; if(d<m)m=d; } return courseDist(x,z,m); };
 
 // shrubs and logs do not cross-fade with an impostor: drop the LOD dither
 const nofade=(m,key)=>{ const o=m.onBeforeCompile; m.onBeforeCompile=(s,r)=>{ o(s,r); s.fragmentShader=s.fragmentShader.replaceAll('if(vLod>=0.)','if(false)'); }; m.customProgramCacheKey=()=>key; return m; };

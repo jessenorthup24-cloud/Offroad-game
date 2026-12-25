@@ -6,7 +6,7 @@ import { NBONE } from './truck-parts.js';
 // --- vertex: rigid bones + stretch blending ------------------------------------------------------------------------------------
 const VERT_PARS = /* glsl */`
 attribute vec4 aCol; attribute vec4 aSur;
-varying vec4 vCol; varying vec3 vSur; flat varying float vKM; varying vec3 vObj; varying vec3 vObN; varying vec2 vUvM;
+varying vec4 vCol; varying vec3 vSur; flat varying float vKM; varying vec3 vObj; varying vec3 vObN; varying vec2 vUvM; varying float vDent; float tkDn=0.;
 #ifdef TK_INST
   attribute vec4 iA;   // spin, squash (m), air 0..1, mud 0..1
   attribute vec4 iB;   // down direction (y,z) in the un-spun wheel frame, wetness, scale of tyre width
@@ -29,9 +29,11 @@ varying vec4 vCol; varying vec3 vSur; flat varying float vKM; varying vec3 vObj;
     #endif
   }
 #else
-  attribute vec4 aBon; uniform mat4 uBone[${NBONE}];
+  attribute vec4 aBon; uniform mat4 uBone[${NBONE}]; uniform vec4 uDent[16]; uniform int uDentN;   // dents: centre + radius, push + seed
+  // crumpled metal: every dent pushes the skin in along the blow, folds it a little, and turns the normals with it
+  void tkDent(inout vec3 p, inout vec3 n){ vec3 q=p, m=n; for(int i=0;i<uDentN;i++){ vec4 A=uDent[i*2], D=uDent[i*2+1]; vec3 d=q-A.xyz; float w=1.-dot(d,d)/(A.w*A.w); if(w<=0.)continue; float ph=dot(q,vec3(17.,23.,14.))+D.w, f=w*w*(1.+.22*sin(ph)); p+=D.xyz*f; tkDn+=length(D.xyz)*w*w; vec3 g=-4.*w*d/(A.w*A.w)*(1.+.22*sin(ph))+w*w*.22*cos(ph)*vec3(17.,23.,14.); m-=g*dot(D.xyz,n); } n=normalize(m); }
   void tkSkin(inout vec3 p, inout vec3 n){
-    int a=int(aBon.x+.5), b=int(aBon.y+.5); vec3 n0=mat3(uBone[a])*n;
+    int a=int(aBon.x+.5), b=int(aBon.y+.5); if(uDentN>0&&a==0&&b==0)tkDent(p,n); vec3 n0=mat3(uBone[a])*n;
     if(a==b){ p=(uBone[a]*vec4(p,1.)).xyz; n=n0; return; }
     float w=aBon.z/255., r=aBon.w/2000.; vec3 c=p-n*r;                  // slide the centre line, keep the wire round
     n=normalize(mix(n0,mat3(uBone[b])*n,w)); p=mix((uBone[a]*vec4(c,1.)).xyz,(uBone[b]*vec4(c,1.)).xyz,w)+n*r;
@@ -42,7 +44,7 @@ const DEPTH_PARS = VERT_PARS.replace(/flat varying/g, 'varying').replace(/varyin
 
 // --- fragment: weathering ---------------------------------------------------------------------------------------------------------
 const FRAG_PARS = /* glsl */`
-varying vec4 vCol; varying vec3 vSur; flat varying float vKM; varying vec3 vObj; varying vec3 vObN; varying vec2 vUvM;
+varying vec4 vCol; varying vec3 vSur; flat varying float vKM; varying vec3 vObj; varying vec3 vObN; varying vec2 vUvM; varying float vDent;
 #ifdef TK_INST
  varying vec4 vInst;
 #endif
@@ -112,6 +114,9 @@ const SURF_OPAQUE = SURF_COMMON + /* glsl */`
   #endif
   // worn edges: chips to primer / bare steel, rust creeping in on castings
   float wr=smoothstep(.62,.80,vSur.z*(.42+.34*uMud.w)+tkG.g*.62-.05+(1.-tkG.b)*.10);
+  #ifndef TK_INST
+    { float dk=smoothstep(.012,.10,vDent); wr=max(wr,smoothstep(.42,.66,dk*.6+tkG.g*.55-.1)*step(.02,dk)*.9); }
+  #endif
   tkBare=wr; if((tkMetal<.6||tkKind>2.5)&&tkKind<6.5){ tkAlb=mix(tkAlb,mix(vec3(.16,.155,.15),vec3(.115,.052,.024),smoothstep(.45,.62,tkG.g)),wr*.75); tkMetal=mix(tkMetal,.75,wr*.7); tkRough=mix(tkRough,.48,wr*.7); }
   if(tkKind>2.5&&tkKind<3.5) tkAlb=mix(tkAlb,tkAlb*vec3(1.35,.95,.70),smoothstep(.52,.75,tkG.g)*.5);
   tkApply(); tkNrm=mix(tkNrm,(texture2D(uMudN,tkUv*1.35).xy-.503)*.95,tkMud);
@@ -120,11 +125,12 @@ const SURF_OPAQUE = SURF_COMMON + /* glsl */`
 const SURF_PAINT = SURF_COMMON + /* glsl */`
   float isP=step(4.5,tkKind); tkAlb=mix(tkAlb,uPaint,isP);
   tkWeather(uMud.x*vSur.y*1.25,vObN.y,tkUv);
-  vec3 dn=texture2D(uMudN,tkUv*.55).xyz; tkNrm=(dn.xy-.503)*(.010+.10*max(0.,uMud.w-.5));      // stamping waviness; dents with damage
+  vec3 dn=texture2D(uMudN,tkUv*.55).xyz; float dk=smoothstep(.012,.10,vDent); tkNrm=(dn.xy-.503)*(.010+.10*max(0.,uMud.w-.5)+.55*dk);      // stamping waviness; dents with damage
   float fade=.90+.22*texture2D(uGrime,vUvM*.11).g; tkAlb*=fade;                                   // sun-chalked, uneven film
   float scr=smoothstep(.60,.86,tkG.g+.10*uMud.w)*(.35+.65*uMud.w); tkAlb=mix(tkAlb,tkAlb*1.5+.025,scr*.5);
   float wr=smoothstep(.66,.78,vSur.z*(.36+.42*uMud.w)+tkG.g*.62-.02+(1.-tkG.b)*.09), rust=smoothstep(.72,.86,vSur.z*(.36+.42*uMud.w)+tkG.g*.62-.02+(1.-tkG.b)*.09);
-  tkAlb=mix(tkAlb,vec3(.20,.19,.175),wr*.8); tkAlb=mix(tkAlb,vec3(.13,.055,.026),rust*.8); tkRough=mix(tkRough,.62,wr);
+  { float raw=smoothstep(.40,.62,dk*.62+tkG.g*.55+(1.-tkG.b)*.12-.12)*step(.02,dk); wr=max(wr,raw); rust*=1.-raw*.6; tkAlb*=1.-.22*dk; tkMetal=max(tkMetal,raw*.55); tkBare=raw; }          // paint cracked off the folds
+  tkAlb=mix(tkAlb,mix(vec3(.20,.19,.175),vec3(.125,.12,.115)*(.6+.8*tkG.b),tkBare),wr*.85); tkAlb=mix(tkAlb,vec3(.13,.055,.026),rust*.8); tkRough=mix(tkRough,.62,wr);
   tkApply(); tkNrm=mix(tkNrm,(texture2D(uMudN,tkUv*1.35).xy-.503)*.95,tkMud);
   float tkClear=(1.-tkMud)*(1.-.88*tkDust)*(1.-wr)*(1.-.45*scr), tkClearR=clamp(.10+.22*tkG.g*tkG.g+.45*tkDust-.10*uRain,.05,1.);
   diffuseColor.rgb=tkAlb;
@@ -141,8 +147,8 @@ const SURF_TYRE = SURF_COMMON + /* glsl */`
   diffuseColor.rgb=tkAlb;
 `;
 const SURF_LAMP = SURF_COMMON + /* glsl */`
-  int gi=int(floor((km+.5)/16.)); vec2 pu=vUvM*330.; float fw=1.-smoothstep(.8,2.2,fwidth(pu.x)+fwidth(pu.y)); tkNrm=vec2(sin(pu.x),sin(pu.y))*.28*fw*step(5.5,float(gi));
-  tkWeather(uMud.x*vSur.y*.9,0.,tkUv); vec3 em=uLamp[gi]; float cell=mix(1.,.55+.75*(.5+.5*sin(pu.x))*(.5+.5*sin(pu.y)),fw); totalEmissiveRadiance+=em*cell*(1.-.85*tkMud)*(1.-.4*tkDust);
+  int gi=int(floor((km+.5)/16.)); float lb=vObj.z<0.&&gi<10?(vObj.x<0.?uLampOK.x:uLampOK.y):1.; vec2 pu=vUvM*330.; float fw=1.-smoothstep(.8,2.2,fwidth(pu.x)+fwidth(pu.y)); tkNrm=vec2(sin(pu.x),sin(pu.y))*.28*fw*step(5.5,float(gi));
+  tkWeather(uMud.x*vSur.y*.9,0.,tkUv); vec3 em=uLamp[gi]*lb; tkAlb*=mix(.25,1.,lb); float cell=mix(1.,.55+.75*(.5+.5*sin(pu.x))*(.5+.5*sin(pu.y)),fw); totalEmissiveRadiance+=em*cell*(1.-.85*tkMud)*(1.-.4*tkDust);
   tkMetal=0.; tkApply(); diffuseColor.rgb=tkAlb;
 `;
 const SURF_GLASS = SURF_COMMON + /* glsl */`
@@ -150,11 +156,16 @@ const SURF_GLASS = SURF_COMMON + /* glsl */`
   if(tkKind>1.5){ // swept arcs of the two wipers stay clean, with a dirty rim where the blades turn
     float cl=0.; for(int i=0;i<2;i++){ vec2 d=vec2(vObj.x-(i==0?uWip.x:uWip.y),(vObj.y-uWip.z)*1.05); float r=length(d), a=atan(d.y,d.x); float m=smoothstep(.05,.075,r)*(1.-smoothstep(uWip.w-.015,uWip.w+.005,r))*smoothstep(.02,.06,a)*(1.-smoothstep(uWipS,uWipS+.05,a)); cl=max(cl,m*(.93+.07*sin(r*260.))); }
     tkMud*=1.-.97*cl; tkDust*=1.-.86*cl; tkHgt*=1.-cl; }
-  tkApply(); float tkA=max(tkMud*.98,mix(.0,.75,tkDust)); diffuseColor.rgb=tkAlb;
+  tkApply(); float tkA=max(tkMud*.98,mix(.0,.75,tkDust));
+  if(uCrack.w>.02&&tkKind>1.5){ // star cracks running out from the blow
+    vec2 d=vec2(vObj.x-uCrack.x,(vObj.y-uCrack.y)*1.25); float r=length(d)+1e-3, a=atan(d.y,d.x)/6.2832+.5, j=.16*sin(r*9.+floor(a*9.)*2.4)+.07*sin(r*31.+floor(a*17.)*4.1), R=.18+1.5*uCrack.w, px=length(fwidth(vObj.xy))*.5+.0005;
+    float s1=abs(fract(a*9.+j*.9*r+.31*sin(floor(a*9.)*5.))-.5)/9.*6.2832*r, s2=abs(fract(a*17.+j*1.6*r+.2)-.5)/17.*6.2832*r, rg=abs(fract(r*7.+j+floor(a*9.)*.37)-.5)/7.;
+    float c=max((1.-smoothstep(px*.5,px*1.6,s1))*smoothstep(R,R*.55,r),max((1.-smoothstep(px*.4,px*1.3,s2))*smoothstep(R*.45,R*.2,r),(1.-smoothstep(px*.4,px*1.3,rg))*smoothstep(R*.42,R*.15,r)*.8)); c=max(c,.55*smoothstep(.05,.0,r)); tkAlb=mix(tkAlb,vec3(.55,.60,.62),c); tkA=max(tkA,c*.62); }
+  diffuseColor.rgb=tkAlb;
 `;
 
 const VSET = /* glsl */`
-  vCol=aCol; vSur=aSur.xyz; vKM=aSur.w; vObj=position; vObN=normal; vUvM=uv;
+  vDent=tkDn; vCol=aCol; vSur=aSur.xyz; vKM=aSur.w; vObj=position; vObN=normal; vUvM=uv;
   #ifdef TK_INST
     vInst=vec4(iA.w,iB.z,iA.z,0.);
   #endif
@@ -164,14 +175,14 @@ export function createTruckMaterials(tex, q, uRain) {
   const low = q.name === 'low';
   const U = {
     uGrime: { value: tex.grime }, uWip: { value: new THREE.Vector4(-.50, .18, .868, .56) }, uWipS: { value: 1.92 }, uMudN: { value: tex.mudn }, uTyre: { value: tex.tyre }, uMud: { value: new THREE.Vector4(0, .12, 0, .25) }, uMudCol: { value: new THREE.Color(.08, .05, .028) }, uDustCol: { value: new THREE.Color(.30, .235, .165) },
-    uPaint: { value: new THREE.Color('#716a4a') }, uRain, uBone: { value: Array.from({ length: NBONE }, () => new THREE.Matrix4()) }, uLamp: { value: Array.from({ length: 16 }, () => new THREE.Color(0, 0, 0)) }, uTint: { value: .30 },
+    uPaint: { value: new THREE.Color('#716a4a') }, uRain, uBone: { value: Array.from({ length: NBONE }, () => new THREE.Matrix4()) }, uLamp: { value: Array.from({ length: 16 }, () => new THREE.Color(0, 0, 0)) }, uTint: { value: .30 }, uDent: { value: Array.from({ length: 16 }, () => new THREE.Vector4()) }, uDentN: { value: 0 }, uLampOK: { value: new THREE.Vector2(1, 1) }, uCrack: { value: new THREE.Vector4(0, 1, 0, 0) },
   };
   const patch = (m, surf, defs = {}) => {
     m.defines = { ...(m.defines || {}), ...defs, ...(low ? { TK_LOW: 1 } : {}) };
     m.onBeforeCompile = s => {
       Object.assign(s.uniforms, U);
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + VERT_PARS).replace('#include <beginnormal_vertex>', 'vec3 objectNormal=normal; vec3 tkP=position; tkSkin(tkP,objectNormal);' + VSET).replace('#include <begin_vertex>', 'vec3 transformed=tkP;');
-      let f = s.fragmentShader.replace('#include <common>', '#include <common>\n' + FRAG_PARS + (defs.TK_TYRE ? 'uniform sampler2D uTyre;\n' : '') + (defs.TK_LAMP ? 'uniform vec3 uLamp[16];\n' : '') + (defs.TK_GLASS ? 'uniform float uTint, uWipS; uniform vec4 uWip;\n' : ''))
+      let f = s.fragmentShader.replace('#include <common>', '#include <common>\n' + FRAG_PARS + (defs.TK_TYRE ? 'uniform sampler2D uTyre;\n' : '') + (defs.TK_LAMP ? 'uniform vec3 uLamp[16]; uniform vec2 uLampOK;\n' : '') + (defs.TK_GLASS ? 'uniform float uTint, uWipS; uniform vec4 uWip, uCrack;\n' : ''))
         .replace('#include <map_fragment>', surf).replace('#include <roughnessmap_fragment>', 'float roughnessFactor=clamp(tkRough,.04,1.);').replace('#include <metalnessmap_fragment>', 'float metalnessFactor=clamp(tkMetal,0.,1.);')
         .replace('#include <normal_fragment_maps>', NORMAL_APPLY).replace('#include <aomap_fragment>', AO);
       if (defs.TK_PAINT && !low) f = f.replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.clearcoat=tkClear; material.clearcoatRoughness=clamp(tkClearR,.0525,1.);');
@@ -180,7 +191,7 @@ export function createTruckMaterials(tex, q, uRain) {
     };
     m.customProgramCacheKey = () => 'truck' + JSON.stringify(m.defines); return m;
   };
-  const depth = defs => { const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }); m.defines = { ...defs }; m.onBeforeCompile = s => { s.uniforms.uBone = U.uBone; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + DEPTH_PARS).replace('#include <begin_vertex>', 'vec3 transformed=position; vec3 tkN=normal; tkSkin(transformed,tkN);'); }; m.customProgramCacheKey = () => 'truckD' + JSON.stringify(defs); return m; };
+  const depth = defs => { const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }); m.defines = { ...defs }; m.onBeforeCompile = s => { s.uniforms.uBone = U.uBone; s.uniforms.uDent = U.uDent; s.uniforms.uDentN = U.uDentN; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + DEPTH_PARS).replace('#include <begin_vertex>', 'vec3 transformed=position; vec3 tkN=normal; tkSkin(transformed,tkN);'); }; m.customProgramCacheKey = () => 'truckD' + JSON.stringify(defs); return m; };
   const paintC = low ? THREE.MeshStandardMaterial : THREE.MeshPhysicalMaterial;
   return {
     U,

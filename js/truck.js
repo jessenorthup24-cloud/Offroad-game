@@ -86,6 +86,9 @@ export async function createTruck(ctx, spec = TRUCK, design = BULLDOG, aoData = 
   { const w = WPL && (design.wipers || BULLDOG.wipers); U.uWip.value.set(w.L[0], w.R[0], w.L[1], w.radius || .56); U.uWipS.value = w.sweep || 1.92; }
   t.setPaint = hex => { U.uPaint.value.set(hex); };
   t.setLights = o => { Object.assign(lampState, o); }; if (!ctx.prop) ctx.truckLights = lampState; // fx.js draws beam haze from this
+  // dents, broken lamps and cracked glass, from the physics' damage state
+  let wkSeen = -1, crackAt = null; t.wreck = w => { if (!w || w.ver === wkSeen) return; wkSeen = w.ver; const D = U.uDent.value, n = Math.min(low ? 6 : 8, w.dents.length), L = w.dents.length > n ? [...w.dents].sort((a, b) => b[6] - a[6]) : w.dents; for (let i = 0; i < n; i++) { const q = L[i], h = Math.min(q[6], .07 + .17 * (1 - q[3] * q[3])) * (low ? .72 : 1); D[i * 2].set(q[0], q[1], q[2], .26 + q[6] * 2.1); D[i * 2 + 1].set(q[3] * h, q[4] * h, q[5] * h, i * 1.7); } U.uDentN.value = n; U.uLampOK.value.set(w.lamp[0] ? .02 : 1, w.lamp[1] ? .02 : 1);
+    if (w.glass < .02) crackAt = null; else crackAt ??= [(((w.ver * 7919) % 100) / 100 - .5) * spec.body.halfW, spec.body.hood + (spec.body.roof - spec.body.hood) * .55]; if (crackAt) U.uCrack.value.set(crackAt[0], crackAt[1], 0, w.glass); else U.uCrack.value.w = 0; };
   t.damage = level => { t.dirt.scratch = .25 + .75 * clamp(level, 0, 1); };
   t.setCockpit = on => { t.cockpit = on; };
   let tyreW = 1; const recol = (k, hex) => { const at = mOpaque.geometry.attributes.aCol, col = new THREE.Color(hex), v = [col.r, col.g, col.b].map(s => Math.round(s ** (1 / 2.2) * 255) / 255); for (const i of recolour[k]) at.setXYZ(i, v[0], v[1], v[2]); at.needsUpdate = true; };
@@ -117,7 +120,7 @@ export async function createTruck(ctx, spec = TRUCK, design = BULLDOG, aoData = 
   t.setDetail = setLOD; const cam = ctx.camera;
   t.update = (dt, s, ground) => {
     if (lodded.length) { const d = cam.position.distanceTo(s.pos); setLOD(d > (farLOD === true ? 4.5 : 4.9)); }
-    dt = Math.min(dt, .1); group.position.copy(s.pos); group.quaternion.copy(s.quat); iq.copy(s.quat).invert(); weather(dt, s, ground); const W = s.wheels;
+    t.wreck(s.wk); dt = Math.min(dt, .1); group.position.copy(s.pos); group.quaternion.copy(s.quat); iq.copy(s.quat).invert(); weather(dt, s, ground); const W = s.wheels;
     // ---- axles from the two hub centres
     for (let i = 0; i < NA; i++) { const L = W[i * 2].hub, R = W[i * 2 + 1].hub; x.subVectors(R, L).normalize(); z.crossVectors(x, Yp).normalize(); y.crossVectors(z, x); axR[i].makeBasis(x, y, z); a.addVectors(L, R).multiplyScalar(.5); b.set(0, spec.restHubY, AZ[i]).applyMatrix4(axR[i]); axM[i].copy(axR[i]).setPosition(a.x - b.x, a.y - b.y, a.z - b.z); }
     // ---- walking beams: carried by the two axles they join
@@ -129,7 +132,7 @@ export async function createTruck(ctx, spec = TRUCK, design = BULLDOG, aoData = 
       t1.makeRotationY(-st + (right ? 0 : Math.PI)); t0.copy(axR[ax]).multiply(t1); // wheel orientation in the truck frame
       if (w.contact) a.set(w.cx - s.pos.x, w.cy - s.pos.y, w.cz - s.pos.z).applyQuaternion(iq).sub(w.hub); else a.set(0, -1, 0).applyQuaternion(iq);
       b.copy(a).transformDirection(t1.copy(t0).transpose()); let l = Math.hypot(b.y, b.z); if (l < .2 || b.y > .3) { b.set(0, -1, 0); l = 1; }
-      iA.setXYZW(i, right ? -w.spin : w.spin, w.contact ? Math.min(.09, w.squash / SR) : 0, s.airPressure ?? clamp(1 - (w.squash - .03) * 12, 0, 1), t.dirt.tyre[i]); iB.setXYZW(i, b.y / l, b.z / l, t.dirt.tyreWet[i], tyreW);
+      iA.setXYZW(i, right ? -w.spin : w.spin, w.contact ? Math.min(s.air && s.air[i] < .5 ? .15 : .09, w.squash / SR) : 0, s.air && s.air[i] < .9 ? s.air[i] * .3 : s.airPressure ?? clamp(1 - (w.squash - .03) * 12, 0, 1), t.dirt.tyre[i]); iB.setXYZW(i, b.y / l, b.z / l, t.dirt.tyreWet[i], tyreW);
       t0.scale(wScale).setPosition(w.hub); mTyre.setMatrixAt(i, t0); mWheel.setMatrixAt(i, t0);
     }
     if (design.spare) { const S = design.spare; if (S.tilt) t0.makeRotationFromEuler(eu.set(S.tilt[0], S.tilt[1], S.tilt[2])); else t0.makeRotationY(S.yaw ?? -Math.PI / 2); t0.scale(wScale).setPosition(...S.pos); mTyre.setMatrixAt(NW, t0); mWheel.setMatrixAt(NW, t0); iA.setXYZW(NW, .4, 0, 1, Math.min(.5, t.dirt.body * .6)); iB.setXYZW(NW, -1, 0, t.dirt.wet * .5, tyreW); }
@@ -162,7 +165,7 @@ export async function createTruck(ctx, spec = TRUCK, design = BULLDOG, aoData = 
   function lamps(dt, s) {
     const L = lampState, on = L.head || L.high; blink = (blink + dt * 1.5) % 1; const turn = L.hazard && blink < .5 ? 1 : 0, brk = s.brake > .04 || s.handbrake ? 1 : 0, kv = s.engineOn ? 1 : .55;
     E[2].setRGB(1, .97, .9).multiplyScalar(on ? 14 * kv : .02); E[4].setRGB(1, .96, .88).multiplyScalar((on ? 2.2 : .35) * kv); E[6].setRGB(1, .52, .10).multiplyScalar(turn * 5); E[8].setRGB(1, .82, .52).multiplyScalar(on ? 5 * kv : 0); E[9].setRGB(1, .97, .92).multiplyScalar(s.gear < 0 ? 5 : 0); E[10].setRGB(.95, .98, 1).multiplyScalar(L.roof ? 16 * kv : 0); E[12].setRGB(1, .035, .012).multiplyScalar(brk ? 7 : on ? .5 : 0); E[14].setRGB(1, .03, .01).multiplyScalar(on ? 1.6 : 0);
-    const I = ((L.high ? 80 : 0) + (L.head ? 210 : 0) + (L.roof ? 110 : 0)) * kv; for (let i = 0; i < beams.length; i++) { const m = beams[i]; m.intensity = I / beams.length; // the emitter sits ~1 m above the lamps: a single unshadowed light at true lamp height grazes the ground so flatly that only tree trunks read
+    const I = ((L.high ? 80 : 0) + (L.head ? 210 : 0) + (L.roof ? 110 : 0)) * kv * (.12 + .44 * U.uLampOK.value.x + .44 * U.uLampOK.value.y); for (let i = 0; i < beams.length; i++) { const m = beams[i]; m.intensity = I / beams.length; // the emitter sits ~1 m above the lamps: a single unshadowed light at true lamp height grazes the ground so flatly that only tree trunks read
       const bz = spec.headlights[0][2] - .16; m.position.set(beams.length > 1 ? (i ? .66 : -.66) : 0, 1.55, bz); m.target.position.set(m.position.x * .9, 1.55 - (L.high ? .62 : L.roof && !on ? .8 : 1.05), bz - 10); }
     mDash.material.emissiveIntensity = on ? .55 : .05;
   }

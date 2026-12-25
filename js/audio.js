@@ -182,6 +182,7 @@ export function createAudio({ context = null, forceFallback = false } = {}) {
   // ---------------------------------------------------------------- one-shots. Unknown names are ignored
   const ready = (n, t) => { if (cool[n] > simT) return false; cool[n] = simT + t; return true; };
   const EV = {
+    scrape: d => { if (ready('scrape', .16)) play('scrape', sat(.16 + (d?.mag ?? 2) * .10), .7 + rnd() * .5, 'body', 0); },
     impact: d => { const m = d?.mag ?? 3; if (!ready('impact', .07)) return; play(m > 3 ? 'crash' : 'thunk', sat(.12 + m * .1), clamp(1.25 - m * .035, .65, 1.2) * (.92 + rnd() * .16)); if (m > 1.5) play('scrape', sat(m * .06), .8 + rnd() * .4, 'body', 0, .03); },
     splash: d => { if (ready('splash', .15)) play('splash', sat(.2 + (d?.mag ?? 3) * .09), .8 + rnd() * .35, 'tyres'); }, shift: () => { play('clonk', .16, .8 + rnd() * .15); }, stall: () => play('stall', .8), break: () => play('crack', .9, .85 + rnd() * .3), winchSnap: () => play('snap', 1),
     cash: () => play('cash', .8, 1, 'ui'), wrench: () => play('wrench', .8, 1, 'ui'), load: () => play('load', .9), gate: () => play('gate', .7, 1, 'ui'), tick: () => play('tick', .8, 1, 'ui'), clunk: () => play('clonk', .7, .72), airout: () => { play('air', .8); play('air', .5, .85, 'body', 0, .3); }, airin: () => play('airin', .8), hook: () => { play('clonk', .6, 1.35); play('tick', .4, .6, 'ui', 0, .09); }, horn: () => { if (ready('horn', .7)) play('horn', .8); },

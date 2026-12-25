@@ -20,6 +20,7 @@
 // Terrain is sampled once per "patch" (60 Hz, more often at speed); the dynamics run at 480 Hz on the cached patch.
 //
 // Conventions: local forward -Z, right +X, up +Y. Axle roll > 0 raises the right-hand wheel (same sign as Object3D.rotation.z).
+import { createWreck } from './damage.js';
 import * as THREE from 'three';
 import { TRUCK, SURFACE, WORLD } from './config.js';
 import { Ground } from './colliders.js';
@@ -150,11 +151,12 @@ export function createVehicle(ground, spec = TRUCK) {
   const slope = F4(), Vt = F4(), zEntry = F4(), hC = F4(), hbx = F4(), hbz = F4();
   let patchAge = 1e9, moved = 0, patchCount = 0; const S = Ground.make(), S2 = Ground.make();
   // body contact points: chassis points, then the two diffs, then the four hub faces
-  const BP = spec.bodyPoints || bodyPoints(spec.body), nBody = BP.length, nPt = nBody + NA + NW, FN = (n = nPt) => new Float64Array(n);
+  const BP = (spec.bodyPoints || bodyPoints(spec.body)).map(p => p.slice()), BP0 = BP.map(p => p.slice()), nBody = BP.length, nPt = nBody + NA + NW, FN = (n = nPt) => new Float64Array(n);
   const cH = FN().fill(-1e9), cF = FN().fill(-1e9), cNx = FN(), cNy = FN().fill(1), cNz = FN(), cX = FN(), cZ = FN(), cHit = FN(), cSurf = new Int32Array(nPt), cSkip = new Int32Array(nPt);
   const bx = FN(nPt * 2), by = FN(nPt * 2), bz = FN(nPt * 2);      // two friction bristles per point: terrain, augment
   const close = [], trees = [], treeImp = new Map(); let bodyWater = -1e9;
 
+  const wk = createWreck(spec, NW, (e, d) => emit(e, d)), stub = F4(), wr = F4(), hp = [0, 0, 0], hd = [0, 0, 0], drv = i => i > 1 || awd; let wkV = 0;
   // force accumulators: world force/torque on the chassis, local force/torque on the chassis, axle heave force and roll torque
   let fx = 0, fy = 0, fz = 0, tx = 0, ty = 0, tz = 0, lfx = 0, lfy = 0, lfz = 0, ltx = 0, lty = 0, ltz = 0; const aF = F2(), aT = F2();
   const addF = (X, Y, Z, rx, ry, rz) => { fx += X; fy += Y; fz += Z; tx += ry * Z - rz * Y; ty += rz * X - rx * Z; tz += rx * Y - ry * X; };
@@ -183,7 +185,7 @@ export function createVehicle(ground, spec = TRUCK) {
     const u = upgrades, s = u.suspension, k = 1 + .07 * s;
     restY = spec.restHubY - .045 * u.lift; bump = spec.bump + .015 * s; droop = spec.droop + .025 * s;
     kS = tune.springK * k; kS3 = tune.springProg; cB = tune.damperBump * (1 + .12 * s); cR = tune.damperRebound * (1 + .12 * s); arbF = tune.arbF * (1 - .1 * s); arbR = tune.arbR * (1 - .1 * s);
-    tqMul = [1, 1.14, 1.28, 1.45][u.engine] || 1; gripMul = 1 + .04 * u.tyres; gripSoft = tune.softGrip * (1 + .06 * u.tyres); pullMax = tune.winchPull * (1 + .25 * u.winch); reelV = tune.winchSpeed * (1 + .2 * u.winch);
+    tqMul = [1, 1.14, 1.28, 1.45][u.engine] || 1; gripMul = 1 + .04 * u.tyres; wk.tough = 1 + .10 * s; gripSoft = tune.softGrip * (1 + .06 * u.tyres); pullMax = tune.winchPull * (1 + .25 * u.winch); reelV = tune.winchSpeed * (1 + .2 * u.winch);
     const m = spec.mass - NA * mA, d = spec.com[2]; F0[0] = m * G * (ZA[0] + WB - d) / WB / 2; for (let a = 1; a < NA; a++) F0[a] = m * G * (d - ZA[0]) / WB / 2 / (NA - 1);
   }
 
@@ -196,6 +198,7 @@ export function createVehicle(ground, spec = TRUCK) {
   const HX = F4(), HY = F4(), HZ = F4(), HVX = F4(), HVY = F4(), HVZ = F4(), AX = F4(), AY = F4(), AZ = F4(), FX = F4(), FY = F4(), FZ = F4(), UX = F4(), UY = F4(), UZ = F4(), stA = F4();
   function wheelFrames() {
     const t = Math.tan(steer); stA[0] = Math.atan(t / (1 + t * HT / WBs)); stA[1] = Math.atan(t / (1 - t * HT / WBs)); // Ackermann; steer>0 = right turn, right wheel is the inner one
+    stA[0] += wk.toe[0]; stA[1] += wk.toe[1];                                                                  // bent steering arms
     if (rearSteer) { const k = t / WBs * (ZA[2] - ZA[1]) * rearSteer * (1 - smooth(7, 13, Math.abs(speedLong()))); stA[4] = -Math.atan(k / (1 + t * HT / WBs)); stA[5] = -Math.atan(k / (1 - t * HT / WBs)); } // the last axle follows the same circle; straight at speed
     for (let i = 0; i < NW; i++) {
       const a = i >> 1, s = i & 1 ? HT : -HT, sp = Math.sin(phi[a]), cp = Math.cos(phi[a]), lx = s * cp - cx, ly = restY + heave[a] + s * sp - cy, lz = ZA[a] - cz;
@@ -267,16 +270,25 @@ export function createVehicle(ground, spec = TRUCK) {
     const rx = P0 - px, ry = P1 - py, rz = P2 - pz; let ux = vx + wy * rz - wz * ry, uy = vy + wz * rx - wx * rz, uz = vz + wx * ry - wy * rx;
     if (Pa >= 0) { const r = hv[Pa] + (Plx + cx) * pv[Pa]; ux += m3 * r; uy += m4 * r; uz += m5 * r; }
     const un = ux * nx + uy * ny + uz * nz, meff = Pa < 0 ? 420 : 130, c = .75 * Math.sqrt(K * meff); let N = N0 * (1 - .7 * sat(un * 1.5)) - c * un;                 // crumpled metal does not spring back
-    if (-un > 1.1 && cHit[k] <= 0) impact(-un, P0, P1, P2, Pa < 0 ? 1 : .5); cHit[k] = .15;
+    if (-un > 1.1 && cHit[k] <= 0) { impact(-un, P0, P1, P2, Pa < 0 ? 1 : .5); if (wk.mode) struck(k, -un, nx, ny, nz); } cHit[k] = .15;
     if (N <= 0) { bx[slot] = by[slot] = bz[slot] = 0; return 0; } if (N > 4e5) N = 4e5;
     const sX = ux - un * nx, sY = uy - un * ny, sZ = uz - un * nz; let X = bx[slot] + sX * DT, Y = by[slot] + sY * DT, Z = bz[slot] + sZ * DT; const d = X * nx + Y * ny + Z * nz; X -= d * nx; Y -= d * ny; Z -= d * nz;
     const kt = K * .5, ct = .5 * Math.sqrt(kt * meff); let tX = -kt * X - ct * sX, tY = -kt * Y - ct * sY, tZ = -kt * Z - ct * sZ; const t = Math.hypot(tX, tY, tZ), lim = mu * N;
     if (t > lim) { const s = lim / t; tX *= s; tY *= s; tZ *= s; const b = Math.hypot(X, Y, Z) * kt; if (b > lim) { const q = lim / b; X *= q; Y *= q; Z *= q; } }
+    if (wk.mode && N > 8000 && Pa < 0 && k < nBody - 2) { toLocal(nx, ny, nz); wk.grind(k, N, Math.hypot(sX, sY, sZ), hp, hd, DT); if (wk.crush) { wk.crush = 0; crumple(k, .008); emit('scrape', { x: P0, y: P1, z: P2, N }); } }
     bx[slot] = X; by[slot] = Y; bz[slot] = Z; pointForce(nx * N + tX, ny * N + tY, nz * N + tZ); return N;
   }
   function impact(mag, x, y, z, w = 1) {
     if (impactCool > 0 && mag < evImpact.mag * 1.3) return; const e = mag * w - 2.2; if (e > 0) damage = Math.min(1, damage + tune.damageScale * .0045 * e * e);
     impactCool = .12; evImpact.mag = mag; evImpact.x = x; evImpact.y = y; evImpact.z = z; emit('impact', evImpact);
+  }
+  // damage: the current contact point and the push on it, in the vehicle frame
+  function toLocal(nx, ny, nz) { hd[0] = m0 * nx + m1 * ny + m2 * nz; hd[1] = m3 * nx + m4 * ny + m5 * nz; hd[2] = m6 * nx + m7 * ny + m8 * nz; hp[0] = Plx + cx - hd[0] * Pr; hp[1] = Ply + cy - hd[1] * Pr; hp[2] = Plz + cz - hd[2] * Pr; }
+  function crumple(k, d) { const p = BP[k], q = BP0[k]; for (let i = 0; i < 3; i++) p[i] = q[i] + clamp(p[i] + hd[i] * d - q[i], -.13, .13); }    // bent metal stays bent: the contact point moves in with it
+  function struck(k, e, nx, ny, nz) {
+    toLocal(nx, ny, nz); const B = spec.body; if (k >= nBody + NA) { const i = k - nBody - NA; wk.wheelHit(i, e * (.4 + Math.abs(hd[0])), 5, hd[2] > .5); return; }
+    if (k >= nBody) { if (k === nBody) { const i = hd[0] > 0 ? 0 : 1; wk.wheelHit(i, e * .9, 0, true); } return; }
+    const skid = k >= nBody - 2; wk.hit(e, hp, hd, skid ? 'skid' : hp[1] > B.roof - .35 ? 'roof' : hp[2] < B.front + .15 && hp[1] < B.bottom + .45 || hp[2] > B.rear - .25 && hp[1] < B.bottom + .5 ? 'bumper' : 'panel'); if (!skid && e > 1.6) crumple(k, .006 * (e - 1.1));
   }
   // 3D sphere vs solid augment: writes the normal and penetration to Q*
   let Qx = 0, Qy = 1, Qz = 0, Qp = 0;
@@ -342,7 +354,8 @@ export function createVehicle(ground, spec = TRUCK) {
 
     // surface under the contact point: nearest sample on the more loaded line
     const line = i * 2 + (lineF[1] > lineF[0] ? 1 : 0), kb = line * NM, ac = -na * R0 * .8; let bd = 9, kn = kb; for (let j = 0, n = PN[line]; j < n; j++) { const d = Math.abs((PX[kb + j] - hx + ux * R0 * .9) * ex + (PZ[kb + j] - hz + uz * R0 * .9) * ez - ac); if (d < bd) { bd = d; kn = kb + j; } }
-    const surf = PS[kn], sd = SURFACE[surf], depth = Math.max(0, V0[i] - PF[kn]), soft = (PH[kn] - PF[kn] > .004 || zk[i] > .004) && depth > .006; wSurf[i] = surf; let mu = PMu[kn] * gripMul * tune.gripAll;
+    if (wk.mode === 1 && defl > R0 - Rb && vn < -1) wk.pinch(i, -vn, defl - (R0 - Rb), PS[kn], PH[kn] - PF[kn] > .05);
+    const surf = PS[kn], sd = SURFACE[surf], depth = Math.max(0, V0[i] - PF[kn]), soft = (PH[kn] - PF[kn] > .004 || zk[i] > .004) && depth > .006; wSurf[i] = surf; let mu = PMu[kn] * gripMul * tune.gripAll * wk.mu[i];
 
     // ---- soft layer: pressure–sinkage, excavation, ploughing ----
     const av = Math.abs(vl), as = Math.abs(slipV); let drag = 0, wall = 0, slide = sd.slide;
@@ -365,7 +378,7 @@ export function createVehicle(ground, spec = TRUCK) {
     const lim = mu * (slide + (1 - slide) * Math.exp(-Math.max(0, sv - .12 * roll - .15) / (1 + .1 * roll))) * N + 1e-3;
     let X = (sx[i] + slipV * DT) / (1 + DT * roll / tune.relaxLong), Y = (sy[i] + vs * DT) / (1 + DT * roll / tune.relaxLat), fl = -kl * X - cd * slipV, fs = (-kt * Y - cd * vs) / tune.latGrip;
     const f = Math.hypot(fl, fs); if (f > lim) { fl *= lim / f; fs *= lim / f; } fs *= tune.latGrip; const bf = Math.hypot(kl * X, kt * Y); if (bf > lim) { X *= lim / bf; Y *= lim / bf; } sx[i] = X; sy[i] = Y;
-    ftL[i] = fl; ReA[i] = Re; rollT[i] = sd.roll * (1 + av * av * .0012) * (soft ? 1 : lerp(1.6, .85, pressure)) * N * Re;
+    ftL[i] = fl; ReA[i] = Re; rollT[i] = sd.roll * (1 + av * av * .0012) * (soft ? 1 : lerp(1.6, .85, pressure)) * wk.rr[i] * N * Re;
     if (wall > 0) fs -= clamp(vs * 9000, -wall, wall); if (drag > 0) fl -= drag * clamp(vl / .06, -1, 1);
     let dX = 0, dY = 0, dZ = 0; const wt = clamp((wWater[i] - (hy - R0)) / (2 * R0), 0, 1); if (wt > 0) { const c = 95 * wt * Math.hypot(vX, vY, vZ) + 60 * wt; dX = -vX * c; dY = -vY * c * 1.5 + 9810 * .045 * wt; dZ = -vZ * c; }
     const Tx = nx * N + lx * fl + sX * fs + dX, Ty = ny * N + ly * fl + sY * fs + dY, Tz = nz * N + lz * fl + sZ * fs + dZ;
@@ -384,11 +397,11 @@ export function createVehicle(ground, spec = TRUCK) {
       const sp = Math.sin(phi[a]), cp = Math.cos(phi[a]); let F = 0, T = 0;
       for (let s = -1; s < 2; s += 2) {
         let x = heave[a] + s * b * sp, v = hv[a] + s * b * cp * pv[a]; if (pair >= 0) { const xo = heave[pair] + s * b * Math.sin(phi[pair]), vo = hv[pair] + s * b * pv[pair]; x = (x + xo) / 2 + tune.bogieStiff * (x - xo) / 2; v = (v + vo) / 2 + .35 * (v - vo) / 2; } // the walking beam: one wheel's rise is the other's fall
-        const c = (v > 0 ? cB : cR) * dr, av = Math.abs(v); let f = F0[a] + kS * kr * x + kS3 * x * x * x * (x > 0 ? 1 : .35); if (f < 0) f = 0; // coil may come loose at full droop
+        const bad = wk.shock[a * 2 + (s > 0 ? 1 : 0)], c = (v > 0 ? cB : cR) * dr * (bad ? .14 : 1), av = Math.abs(v); let f = F0[a] * (bad ? .80 : 1) + kS * kr * x + kS3 * x * x * x * (x > 0 ? 1 : .35); if (f < 0) f = 0; // coil may come loose at full droop
         f += (av < kn ? c * v : Math.sign(v) * c * (kn + (av - kn) * .5)) + fr * clamp(v / .02, -1, 1); F += f; T += s * b * f;
         const t = heave[a] + s * HT * sp, tv = hv[a] + s * HT * cp * pv[a], o = t - (bump + ex - .055), u = -t - (droop + ex - .015); let g = 0;
         if (o > 0) { g = tune.stopK * o + tune.stopK2 * o * o + (tv > 0 ? 7000 : 1500) * tv; if (g < 0) g = 0; } else if (u > 0) { g = -3e5 * u + 2500 * tv; if (g > 0) g = 0; }
-        stopF[a * 2 + (s > 0 ? 1 : 0)] = g; F += g; T += s * HT * g;
+        if (g > 0 && wk.mode === 1) wk.stop(a * 2 + (s > 0 ? 1 : 0), g, DT); stopF[a * 2 + (s > 0 ? 1 : 0)] = g; F += g; T += s * HT * g;
       }
       T += (a ? arbR : arbF) * loose * phi[a]; aF[a] -= F; aT[a] -= T; lfy += F; ltx -= (ZA[a] - cz) * F; ltz += T;
     }
@@ -424,6 +437,7 @@ export function createVehicle(ground, spec = TRUCK) {
       bT[i] = (Math.max(Math.max(brk, aid) * abs[i] * (i < 2 ? tune.brakeF : tune.brakeR), hold * tune.holdT) + (i > 1 && input.handbrake ? tune.handbrake : 0) + (Fz[i] > 0 ? rollT[i] : 12)) * DT; }
     if (input.handbrake && v < .5) { bT[0] += tune.brakeF * .7 * DT; bT[1] += tune.brakeF * .7 * DT; }                                                                   // parked: driveline brake holds the front too
     for (let a = 0; a < NA; a++) if (!(a ? lockR : lockF) && (a || awd) && thr > .1) { const l = a * 2, d = om[l] - om[l + 1], T = Math.min(tune.brakeLSD, Math.max(0, Math.abs(d) - .8) * 320) * DT; bT[d > 0 ? l : l + 1] += T; } // traction aid
+    if (wk.broke) for (let i = 0; i < NW; i++) if (wk.shaft[i]) { const n = clamp(-om[i] * I, -bT[i], bT[i]); wr[i] = om[i] + n / I; bImp[i] = 0; om[i] = stub[i]; bT[i] = 4 * DT; }           // a snapped shaft: the differential turns a loose end, the wheel only rolls and brakes
     // rigid couplings, solved together: lock-up clutch, gear train, centre / front / rear lockers, brakes
     const lock = g > 0 && shiftT <= 0 && engineOn && ((gear > 2 && wt > idle * 1.45 && thr > .02) || (thr < .02 && wt > idle * 1.04)), lockCap = 850 * tqMul * DT, nR = NW - 2, nD = awd ? NW : nR, kDrv = 1 / (1 / It + g * g / (I * nD)), DL = 14000 * DT; let lk = 0, iF = 0, iC = 0, iB = 0; iR.fill(0);
     for (let k = 0; k < 5; k++) {
@@ -436,8 +450,9 @@ export function createVehicle(ground, spec = TRUCK) {
       for (let i = 0; i < NW; i++) { const n = clamp(bImp[i] - om[i] * I, -bT[i], bT[i]); om[i] += (n - bImp[i]) / I; bImp[i] = n; }
     }
     if (g === 0) wd *= 1 - DT * 2;
+    if (wk.broke) for (let i = 0; i < NW; i++) if (wk.shaft[i]) { stub[i] = clamp(om[i], -90, 90); om[i] = wr[i]; }
     // the reaction to drive and brake torque goes through the axle housings into the chassis (squat / dive)
-    let prop = 0; drvF = 0; for (let i = 0; i < NW; i++) { const T = (om[i] - om0[i]) * I / DT + ftL[i] * ReA[i]; ltx += T * Math.cos(stA[i]); prop += T; drvF += ftL[i]; spin[i] = (spin[i] + om[i] * DT) % 6.283185307179586; }
+    let prop = 0; drvF = 0; for (let i = 0; i < NW; i++) { const T = (om[i] - om0[i]) * I / DT + ftL[i] * ReA[i]; if (wk.mode === 1 && drv(i)) wk.load(i, T - bImp[i] / DT, DT, drv); ltx += T * Math.cos(stA[i]); prop += T; drvF += ftL[i]; spin[i] = (spin[i] + om[i] * DT) % 6.283185307179586; }
     // propshaft torque twists the axles against the frame; the engine rocks the body when it is blipped
     const tw = clamp(prop / tune.final * .22, -1200, 1200); aT[1] += tw * .5; aT[0] -= tw * .25; ltz += clamp((we - wePrev) / DT * Ie * 1.6, -350, 350) - tw * .25; wePrev = we;
   }
@@ -475,7 +490,7 @@ export function createVehicle(ground, spec = TRUCK) {
         const nx = -(ax * eu + ex * ew), nz = -(az * eu + ez * ew), qx_ = X + ax * cu + ex * cw - px, qz_ = Z + az * cu + ez * cw - pz, qy_ = k < 0 ? clamp(o.y + .9 - py, -.5, .2) : Y - py;
         const uX = vx + wy * qz_ - wz * qy_, uZ = vz + wx * qy_ - wy * qx_, un = uX * nx + uZ * nz, N = Math.min(5e5, 1.1e6 * Math.min(pen, .35) - 26000 * un); if (N <= 0) continue;
         const tX = uX - un * nx, tZ = uZ - un * nz, mu = .35 * N / Math.max(.15, Math.hypot(tX, tZ)), solid = Math.min(1, o.strength / 6000);
-        if (-un > 1 && !treeImp.has(o)) impact(-un * Math.min(1, o.strength / 2500 + .15), qx_ + px, qy_ + py, qz_ + pz, solid);
+        if (-un > 1 && !treeImp.has(o)) impact(-un * Math.min(1, o.strength / 2500 + .15), qx_ + px, qy_ + py, qz_ + pz, solid); if (wk.mode && -un > 1 && o.strength > 900 && !treeImp.has(o)) { const e = -un * Math.min(1, o.strength / 6000); if (k >= 0) wk.wheelHit(k, e, 0, true); else { rot(); Plx = m0 * qx_ + m1 * qy_ + m2 * qz_; Ply = m3 * qx_ + m4 * qy_ + m5 * qz_; Plz = m6 * qx_ + m7 * qy_ + m8 * qz_; Pr = 0; toLocal(nx, 0, nz); wk.hit(e, hp, hd, 'panel'); } }
         addF(nx * N - tX * mu, 0, nz * N - tZ * mu, qx_, qy_, qz_); imp += N * DT; dx -= nx; dz -= nz;
       }
       // breakage: impulse collected over a sliding ~0.16 s window
@@ -518,7 +533,7 @@ export function createVehicle(ground, spec = TRUCK) {
     ox = px; oy = py; oz = pz; oqx = qx; oqy = qy; oqz = qz; oqw = qw; rot(); wheelFrames();
     const sp = Math.sqrt(vx * vx + vy * vy + vz * vz); moved += sp * DT; if (++patchAge >= 8 || moved > Math.max(.10, sp * .012)) samplePatches();
     fx = fy = fz = tx = ty = tz = lfx = lfy = lfz = ltx = lty = ltz = 0; aF.fill(0); aT.fill(0);
-    const kp = tune.tyreK * lerp(.52, 1.48, pressure); for (let i = 0; i < NW; i++) tyre(i, kp);
+    const kp = tune.tyreK * lerp(.52, 1.48, pressure); for (let i = 0; i < NW; i++) tyre(i, kp * wk.kt[i]);
     suspension(); driveline(); body(); if (trees.length) trunks(); water(); winchForce(); tow(); if (exOn) external();
     const ad = -.6 * tune.aeroCdA * sp; fx += vx * ad; fy += vy * ad; fz += vz * ad;
     // chassis: world -> local, anisotropic mass (the axles ride along in X/Z only)
@@ -584,7 +599,8 @@ export function createVehicle(ground, spec = TRUCK) {
     }
     if (!engineOn) { crankT += dt; if (crankT > 1.6 && fuel > 0 && Math.max(T, B) > .1 && m4 > .2 && Math.max(bodyWater, wWater[0], wWater[1]) < intakeY()) startEngine(); }
     else if (m4 < -.2) { floodT += dt * .3; if (floodT > .9) { floodT = 0; stall('rollover'); } }                                                                // upside down: oil starvation
-    const heat = engineOn ? .22 + .55 * eload * we / 300 : 0, cool = .28 + .02 * Math.min(25, Math.abs(v)) + (waterDepth > .35 ? .5 : 0); temp = clamp(temp + (clamp(heat / cool * .72, 0, 1.15) - temp) * dt * .012, 0, 1);
+    const heat = engineOn ? .22 + .55 * eload * we / 300 : 0, cool = .28 + .02 * Math.min(25, Math.abs(v)) + (waterDepth > .35 ? .5 : 0); temp = clamp(temp + (clamp(heat / (cool * lerp(.20, 1, wk.cool)) * .72, 0, 1.15) - temp) * dt * lerp(.03, .012, wk.cool), 0, 1);
+    if (wk.mode) { const lost = wk.tick(dt, engineOn, temp); if (lost && fuel > .2) fuel = Math.max(.2, fuel - lost * fuelOn); if (temp > .985 && engineOn && wk.mode === 1) damage = Math.min(1, damage + dt * .002); }
     impactCool -= dt; for (let i = 0; i < NW; i++) { const inW = wWater[i] > HY[i] - R0 + .06; if (inW && !wasIn[i]) { const s = Math.hypot(vx, vy, vz); if (s > .8) emit('splash', { mag: s, x: HX[i], y: wWater[i], z: HZ[i], i }); } wasIn[i] = inW ? 1 : 0; }
   }
   function setGear(g) { if (g === gear) return; gear = g; shiftT = .24; shiftWait = .75; emit('shift', { gear: g, range }); }
@@ -620,7 +636,7 @@ export function createVehicle(ground, spec = TRUCK) {
       w.contact = Fz[i] > 50; if (w.contact) { contacts++; w.cx = ctX[i]; w.cy = ctY[i]; w.cz = ctZ[i]; } else { w.cx = HX[i] - UX[i] * R0; w.cy = HY[i] - UY[i] * R0; w.cz = HZ[i] - UZ[i] * R0; }
       w.load = Fz[i]; w.slip = w.contact ? vslip[i] : 0; w.slipLat = w.contact ? vlat[i] : 0; w.sink = zk[i]; w.surf = wSurf[i]; w.squash = squash[i]; w.inWater = wWater[i] > HY[i] - R0 + .04; w.wet = Math.max(sat(wWet[i]), w.inWater ? 1 : 0);
     }
-    for (let a = 0; a < NA; a++) s.axleRoll[a] = phi[a]; s.steer = steer; s.throttle = thr; s.brake = brk; s.handbrake = !!input.handbrake; s.rpm = we * RPM; s.load = sat(eload); s.boost = boost; s.gear = gear; s.gearMode = gmode; s.range = range; s.awd = tune.fullTime ? cLock : awd; s.lockF = lockF; s.lockR = lockR; s.engineOn = engineOn; s.fuel = fuel; s.damage = damage; s.temp = temp; s.waterDepth = waterDepth; s.pressure = pressure; s.held = hold > .5; s.cargo = cargo; s.belly = bellyN;
+    for (let a = 0; a < NA; a++) s.axleRoll[a] = phi[a]; s.steer = steer; s.throttle = thr; s.brake = brk; s.handbrake = !!input.handbrake; s.rpm = we * RPM; s.load = sat(eload); s.boost = boost; s.gear = gear; s.gearMode = gmode; s.range = range; s.awd = tune.fullTime ? cLock : awd; s.lockF = lockF; s.lockR = lockR; s.engineOn = engineOn; s.fuel = fuel; s.damage = damage; s.air = wk.air; s.wk = wk; s.temp = temp; s.waterDepth = waterDepth; s.pressure = pressure; s.held = hold > .5; s.cargo = cargo; s.belly = bellyN;
     const n = s.winch; n.active = winch.active; n.reeling = Math.abs(winch.reel) > .01 ? Math.sign(winch.reel) : 0; n.tension = winch.T; n.length = winch.len; n.anchor.set(winch.ax, winch.ay, winch.az); airborneN = contacts ? 0 : airborneN + 1; s.airborne = airborneN > 2 && bellyN === 0; s.upright = m4;
   }
   // line the trailer up straight behind the truck, coupler on the ball
@@ -653,7 +669,8 @@ export function createVehicle(ground, spec = TRUCK) {
     startEngine, stopEngine() { stall('key'); }, refuel(a = 1) { v.setFuel(fuel + a); }, setFuel(f) { fuel = sat(+f || 0); state.fuel = fuel; }, burnFuel(b) { fuelOn = b ? 1 : 0; }, setDamage(d) { damage = sat(+d || 0); state.damage = damage; },
     // a second truck: setPeer({body: other.body, strap: {a, b, len, k, c} | null, winchAt}) steps it together with this one
     body: body_, setPeer(p) { if (winch.obj && winch.obj === peer) v.releaseWinch(); peer = p; }, get peer() { return peer; }, setTowed(b) { towed = !!b; if (!b && gear === 0) gear = 1; }, setBog(k, F = 0) { bog = sat(k); bogF = F; exOn = true; }, get bog() { return bog; },
-    repair(a = 1) { damage = Math.max(0, damage - a); temp = Math.min(temp, .4); if (!engineOn) startEngine(); state.damage = damage; state.temp = temp; state.engineOn = engineOn; },
+    wreck: wk, setSim(m) { wk.mode = m; tune.damageScale = m === 2 ? .35 : (spec.tune?.damageScale ?? 1); }, setParts(o) { wk.set(o); BP.forEach((p, k) => p.splice(0, 3, ...BP0[k].slice(0, 3))); stub.fill(0); },
+    repair(a = 1) { if (a >= 1) v.setParts(null); damage = Math.max(0, damage - a); temp = Math.min(temp, .4); if (!engineOn) startEngine(); state.damage = damage; state.temp = temp; state.engineOn = engineOn; },
     on(e, fn) { (listeners[e] = listeners[e] || []).push(fn); return v; }, off(e, fn) { if (listeners[e]) listeners[e] = listeners[e].filter(f => f !== fn); },
     // for tests and debug overlays
     debug: { heave, zk, hold: () => hold, patches: () => patchCount, drive: () => drvF, turbine: () => wd * RPM, V0,
