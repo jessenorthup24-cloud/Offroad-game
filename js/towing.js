@@ -5,7 +5,7 @@ export const Towing={
   get tow(){ return this.trl?.state; },
   // physics and model are only loaded the first time a trailer is needed
   async _trailer(){ if(this.trl)return this.trl; if(this._tl)return this._tl; return this._tl=(async()=>{ const [p,m]=await Promise.all([import('./trailer-physics.js'),import('./trailer.js')]); const view=await m.createTrailerView(this.ctx), t=p.createTrailer(this.ground); view.bind(this.truck); this.tview=view; this.trl=t; this.v.setTrailer(t);
-      t.on('impact',e=>{ const k=Math.min(1,e.mag/9); this.audio.event('impact',e); this.rig.kick(k*.4); if(k>.3)navigator.vibrate?.(20+k*40); }); t.on('break',e=>{ this.audio.event('break',e); }); return t; })().catch(e=>{ this._tl=null; report.notes.push('trailer: '+e.message); console.warn('trailer',e); return null; }); },
+      t.on('impact',e=>{ const k=Math.min(1,e.mag/9); this.audio.event('impact',e); this.rig.kick(k*.4); if(k>.2)this.buzz(70+k*180,.2+k*.6,.2+k*.3); }); t.on('break',e=>{ this.audio.event('break',e); }); return t; })().catch(e=>{ this._tl=null; report.notes.push('trailer: '+e.message); console.warn('trailer',e); return null; }); },
   // is the ground a trailer would stand on free of buildings, rocks and trunks? (x,z) = coupler, yaw = its heading
   _clear(x,z,yaw){ const c=this.colliders,out=[],s=Math.sin(yaw),k=Math.cos(yaw),mx=x+s*4,mz=z+k*4; c.query(mx,mz,5,out); for(const o of out){ if(o.dead||o.t!==4&&(o.y+(o.ry||o.hy||o.r||0)<this.terrain.heightAt(o.x,o.z)+.28))continue; const dx=o.x-x,dz=o.z-z,a=dx*s+dz*k,b=dx*k-dz*s,r=o.t===3?Math.min(o.hx,o.hz)+.2:o.br; if(a>1.2-r&&a<6.8+r&&Math.abs(b)<1.45+r)return false; } return true; },
   // straight behind if possible, otherwise the smallest angle that fits

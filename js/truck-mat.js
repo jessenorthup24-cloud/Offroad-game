@@ -101,6 +101,7 @@ const SURF_COMMON = /* glsl */`
   float km=floor(vKM*255.+.5); tkKind=floor(km/32.+.001); tkMetal=(km-tkKind*32.)/31.; tkAlb=pow(max(vCol.rgb,vec3(0.)),vec3(2.2)); tkRough=vSur.x; vec2 tkUv=vUvM;
 `;
 const SURF_OPAQUE = SURF_COMMON + /* glsl */`
+  if(tkKind>4.5&&tkKind<5.5) tkAlb=uPaint;
   float expo=vSur.y;
   #ifdef TK_INST
     float amt=vInst.x*(expo*1.1); tkWeather(amt,-.2,tkUv);

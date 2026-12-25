@@ -11,8 +11,14 @@ const PROF = [[0, .4820], [.05, .4818], [.10, .4805], [.135, .4760], [.157, .466
 const AL = [0]; for (let i = 1; i < PROF.length; i++) AL.push(AL[i - 1] + Math.hypot(PROF[i][0] - PROF[i - 1][0], PROF[i][1] - PROF[i - 1][1]));
 function sec(v, h, o) { const s = v < 0 ? -1 : 1; v = Math.abs(v); let i = 1; while (i < AL.length - 1 && AL[i] < v) i++; const f = (v - AL[i - 1]) / (AL[i] - AL[i - 1]), nrm = k => { const a = PROF[Math.max(0, k - 1)], b = PROF[Math.min(PROF.length - 1, k + 1)]; let nx = -(b[1] - a[1]), nr = b[0] - a[0]; if (k === 0) { nx = 0; nr = 1; } const l = Math.hypot(nx, nr); return [nx / l, nr / l]; }, A = PROF[i - 1], C = PROF[i], n0 = nrm(i - 1), n1 = nrm(i); let nx = n0[0] + (n1[0] - n0[0]) * f, nr = n0[1] + (n1[1] - n0[1]) * f; const l = Math.hypot(nx, nr); nx /= l; nr /= l; o.nx = nx * s; o.nr = nr; o.x = (A[0] + (C[0] - A[0]) * f + nx * h) * s; o.r = A[1] + (C[1] - A[1]) * f + nr * h; return o; }
 
-export function buildTyre(T) {
-  const lo = T.detail < .7, S = {}, pitches = 18, N = pitches * (lo ? 2 : 4), H = .0282; T.use(M.rubber);
+export const buildTyre = T => crawlerTyre(T, 18, .0282, (lug, c, j, s, H) => {
+    lug([[.006, -.062, -.004, H], [.036, -.058, .004, H], [.066, -.046, .010, H]], c + j, s);                     // centre block, swept like an arrowhead
+    lug([[.028, .034, .074, H * .96], [.062, .040, .082, H * .96], [.084, .046, .084, H * .96]], c - j, s);         // filler block that keeps the middle closed
+    lug([[.088, -.040, .012, H], [.120, -.034, .020, H], [.152, -.030, .024, H * .98], [.186, -.027, .022, H * .72], [.232, -.020, .014, H * .42]], c + j, s); // long shoulder claw
+    lug([[.106, .046, .092, H], [.140, .050, .096, H * .98], [.168, .052, .096, H * .66], [.196, .056, .090, H * .34]], c + j, s);              // short claw
+});
+export function crawlerTyre(T, pitches, H, tread) {
+  const lo = T.detail < .7, S = {}, N = pitches * (lo ? 2 : 4); T.use(M.rubber);
   const V = (a, v, h, hc, nx, nt, nr, uu, vv) => { sec(v, h, S); const c = Math.cos(a), s = Math.sin(a); return T.vert(S.x, S.r * c, S.r * s, nx, nr * c - nt * s, nr * s + nt * c, uu, vv, hc); };
   const bands = [[[0, 0], [2, 0], [3, 0], [4, 0]], [[4, 1], [5, .985], [6, .815], [7, .752]], [[7, .278], [8, .278], [9, .278], [10, .278]], [[10, .352], [11, .300]], [[11, .278], [12, .278], [13, .070], [14, .03], [15, 0]]];
   for (const side of [-1, 1]) bands.forEach((B, bi) => { let prev = null; for (const [j, vv] of lo && B.length > 3 ? B.filter((_, i) => i !== 2) : B) { const row = []; for (let i = 0; i <= N; i++) { const a = i / N * TAU; sec(side * AL[j], 0, S); row.push(bi ? V(a, side * AL[j], 0, j < 5 ? 0 : .12, S.nx, 0, S.nr, i / N * 3 * side * .999, vv) : V(a, side * AL[j] || side * 1e-6, 0, 0, S.nx, 0, S.nr, 4 + i / N * 4, 2 + side * AL[j] * 4)); } if (prev) for (let i = 0; i < N; i++) T.quad(prev[i], prev[i + 1], row[i + 1], row[i]); prev = row; } });
@@ -27,10 +33,7 @@ export function buildTyre(T) {
   const P = TAU * R / pitches;
   for (let i = 0; i < pitches; i++) for (const s of [-1, 1]) {
     const c = i * P + (s > 0 ? P * .5 : 0), j = (i * 7 % 3 - 1) * .0028;
-    lug([[.006, -.062, -.004, H], [.036, -.058, .004, H], [.066, -.046, .010, H]], c + j, s);                     // centre block, swept like an arrowhead
-    lug([[.028, .034, .074, H * .96], [.062, .040, .082, H * .96], [.084, .046, .084, H * .96]], c - j, s);         // filler block that keeps the middle closed
-    lug([[.088, -.040, .012, H], [.120, -.034, .020, H], [.152, -.030, .024, H * .98], [.186, -.027, .022, H * .72], [.232, -.020, .014, H * .42]], c + j, s); // long shoulder claw
-    lug([[.106, .046, .092, H], [.140, .050, .096, H * .98], [.168, .052, .096, H * .66], [.196, .056, .090, H * .34]], c + j, s);              // short claw
+    tread(lug, c, j, s, H, i);
   }
 }
 

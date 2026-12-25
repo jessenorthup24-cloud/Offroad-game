@@ -123,7 +123,7 @@ function bodyPoints(B) {
 export function createVehicle(ground, spec = TRUCK) {
   const tune = { ...TUNE, ...(spec.tune || {}) }; tune.gears = tune.gears.slice(); const G = WORLD.gravity, DT = 1 / tune.hz;
   const terr = ground.terrain;
-  const R0 = spec.tyreR, W = spec.tyreW, HT = spec.track / 2, ZA = spec.axleZ || [spec.frontZ, spec.rearZ], NA = ZA.length, NW = NA * 2, WB = spec.wheelbase, bogie = NA > 2, rearSteer = spec.rearSteer || 0, WBs = rearSteer ? ZA[1] - ZA[0] : WB, LW = W * .34;
+  const R0 = spec.tyreR, W = spec.tyreW, HT = spec.track / 2, ZA = spec.axleZ || [spec.frontZ, spec.rearZ], NA = ZA.length, NW = NA * 2, WB = spec.wheelbase, bogie = NA > 2, rearSteer = spec.rearSteer || 0, WBs = rearSteer && NA > 2 ? ZA[1] - ZA[0] : WB, LW = W * .34;
 
   // ================================================================ state
   // mass properties (cargo changes them)
@@ -139,7 +139,7 @@ export function createVehicle(ground, spec = TRUCK) {
   const zk = F4(), V0 = F4(), clog = F4(), Fz = F4();              // sinkage, undisturbed surface height, lug clogging, load
   const vslip = F4(), vlat = F4(), squash = F4(), ctX = F4(), ctY = F4(), ctZ = F4(), airT = F4(), stopF = F4();
   const wSurf = new Int32Array(NW).fill(2), wWet = F4(), wWater = F4().fill(-1e9), wasIn = new Uint8Array(NW);
-  let steer = 0, steerV = 0, we = tune.idle / RPM, wd = 0, boost = 0, eload = 0, gear = 1, shiftT = 0, shiftWait = 0, range = 'high', awd = true, lockF = false, lockR = false, gmode = 'auto', pendingRange = null, cLock = !tune.fullTime;
+  let rs2 = 0, steer = 0, steerV = 0, we = tune.idle / RPM, wd = 0, boost = 0, eload = 0, gear = 1, shiftT = 0, shiftWait = 0, range = 'high', awd = true, lockF = false, lockR = false, gmode = 'auto', pendingRange = null, cLock = !tune.fullTime;
   let fuelOn = 1, towed = false, bog = 0, bogF = 0, peer = null, engineOn = true, crankT = 0, floodT = 0, fuel = 1, damage = 0, temp = .35, pressure = 1, hold = 1, dirT = 0, thr = 0, brk = 0, limited = 0, drvF = 0, accF = 0, vPrev = 0, airborneN = 0, waterDepth = 0, creepOff = true, aid = 0, wePrev = we;
   // rotation matrix (columns = local axes in world): X=(m0,m1,m2) Y=(m3,m4,m5) Z=(m6,m7,m8)
   let m0 = 1, m1 = 0, m2 = 0, m3 = 0, m4 = 1, m5 = 0, m6 = 0, m7 = 0, m8 = 1;
@@ -199,7 +199,8 @@ export function createVehicle(ground, spec = TRUCK) {
   function wheelFrames() {
     const t = Math.tan(steer); stA[0] = Math.atan(t / (1 + t * HT / WBs)); stA[1] = Math.atan(t / (1 - t * HT / WBs)); // Ackermann; steer>0 = right turn, right wheel is the inner one
     stA[0] += wk.toe[0]; stA[1] += wk.toe[1];                                                                  // bent steering arms
-    if (rearSteer) { const k = t / WBs * (ZA[2] - ZA[1]) * rearSteer * (1 - smooth(7, 13, Math.abs(speedLong()))); stA[4] = -Math.atan(k / (1 + t * HT / WBs)); stA[5] = -Math.atan(k / (1 - t * HT / WBs)); } // the last axle follows the same circle; straight at speed
+    if (rearSteer && NA === 2) { const r = -Math.atan(t * rearSteer * rs2); stA[2] = r; stA[3] = r; }                       // crab-free counter steer: only in low range and slow, blended in
+    else if (rearSteer) { const k = t / WBs * (ZA[2] - ZA[1]) * rearSteer * (1 - smooth(7, 13, Math.abs(speedLong()))); stA[4] = -Math.atan(k / (1 + t * HT / WBs)); stA[5] = -Math.atan(k / (1 - t * HT / WBs)); } // the last axle follows the same circle; straight at speed
     for (let i = 0; i < NW; i++) {
       const a = i >> 1, s = i & 1 ? HT : -HT, sp = Math.sin(phi[a]), cp = Math.cos(phi[a]), lx = s * cp - cx, ly = restY + heave[a] + s * sp - cy, lz = ZA[a] - cz;
       const rx = m0 * lx + m3 * ly + m6 * lz, ry = m1 * lx + m4 * ly + m7 * lz, rz = m2 * lx + m5 * ly + m8 * lz; HX[i] = px + rx; HY[i] = py + ry; HZ[i] = pz + rz;
@@ -601,6 +602,7 @@ export function createVehicle(ground, spec = TRUCK) {
     else if (m4 < -.2) { floodT += dt * .3; if (floodT > .9) { floodT = 0; stall('rollover'); } }                                                                // upside down: oil starvation
     const heat = engineOn ? .22 + .55 * eload * we / 300 : 0, cool = .28 + .02 * Math.min(25, Math.abs(v)) + (waterDepth > .35 ? .5 : 0); temp = clamp(temp + (clamp(heat / (cool * lerp(.20, 1, wk.cool)) * .72, 0, 1.15) - temp) * dt * lerp(.03, .012, wk.cool), 0, 1);
     if (wk.mode) { const lost = wk.tick(dt, engineOn, temp); if (lost && fuel > .2) fuel = Math.max(.2, fuel - lost * fuelOn); if (temp > .985 && engineOn && wk.mode === 1) damage = Math.min(1, damage + dt * .002); }
+    if (rearSteer) rs2 += ((range === 'low' ? 1 - smooth(4, 8, Math.abs(v)) : 0) - rs2) * Math.min(1, dt * 3);
     impactCool -= dt; for (let i = 0; i < NW; i++) { const inW = wWater[i] > HY[i] - R0 + .06; if (inW && !wasIn[i]) { const s = Math.hypot(vx, vy, vz); if (s > .8) emit('splash', { mag: s, x: HX[i], y: wWater[i], z: HZ[i], i }); } wasIn[i] = inW ? 1 : 0; }
   }
   function setGear(g) { if (g === gear) return; gear = g; shiftT = .24; shiftWait = .75; emit('shift', { gear: g, range }); }

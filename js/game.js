@@ -38,8 +38,8 @@ export const UPGRADES=[
   { id:'lift',       name:'Lift kit',   tiers:['Stock height','2-inch','4-inch','6-inch'], gain:'Clearance over ledges and ruts' },
 ];
 export const COST=[1,2,3];   // upgrade points for each step
-export const PAINTS=[['Dune tan','#8a7650'],['Field olive','#4d5139'],['Glacier white','#c9c8c1'],['Gunmetal','#3b4043'],['Rust red','#6f2a1c'],['Night blue','#1e2f42'],['Expedition yellow','#b98a22'],['Desert teal','#2c6a6b']];
-export const PAINT0={kestrel:4,drover:1,dustback:2,ironhorn:6,behemoth:5,gila:7}; // factory colours
+export const PAINTS=[['Dune tan','#8a7650'],['Field olive','#4d5139'],['Glacier white','#c9c8c1'],['Gunmetal','#3b4043'],['Rust red','#6f2a1c'],['Night blue','#1e2f42'],['Expedition yellow','#b98a22'],['Desert teal','#2c6a6b'],['Signal orange','#b0481a'],['Lime','#6f8f1f'],['Satin black','#17181a']];
+export const PAINT0={kestrel:4,drover:1,dustback:2,ironhorn:6,behemoth:5,gila:7,tarantula:9}; // factory colours
 const KEY='deeprut.save.v1';
 export class Game{
   constructor(hooks){ this.h=hooks; this.s={cash:600,done:{},trials:{},towers:{},visited:{camp:1},crates:{},up:{tyres:0,engine:0,suspension:0,winch:0,lift:0},paint:0,vehicle:'bulldog',ups:{},paints:{},job:null,stats:{km:0},v:2,owned:{bulldog:1},jobs:0,pts:0,cans:1,fuels:{},hurt:{},radio:null,radioN:0,sites:{},wreck:{},crawls:{},kits:4}; let old=false; try{ const d=JSON.parse(localStorage.getItem(KEY)); if(d){ old=!d.v; Object.assign(this.s,d,{up:{...this.s.up,...d.up},stats:{...this.s.stats,...d.stats}}); } }catch{}

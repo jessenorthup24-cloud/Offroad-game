@@ -183,13 +183,7 @@ function bumpers(O, L, sym, lo) {
     O.use(T).hexa([[.330, -.035, 1.80], [.354, -.035, 1.80], [.330, .045, 1.80], [.354, .045, 1.80], [.330, -.018, 1.880], [.354, -.018, 1.880], [.330, .032, 1.880], [.354, .032, 1.880]], .004); O.use(M.hook).at([.342, .006, 1.858], [-.3, 0, 0], g => { g.tube([[-.026, 0, 0], [-.032, -.058, 0], [0, -.102, 0], [.032, -.058, 0], [.026, 0, 0]], .0092, { seg: 9, f: .03 }); g.use(M.zinc).cyl(.009, .074, 8, { axis: 'x' }); });
   });
   O.use(T).hexa([[-.52, -.050, 1.760], [.52, -.050, 1.760], [-.52, .060, 1.760], [.52, .060, 1.760], [-.50, -.040, 1.830], [.50, -.040, 1.830], [-.50, .055, 1.835], [.50, .055, 1.835]], .008); O.use(M.frame).rbox(0, -.030, 1.82, .074, .070, .06, .004); O.use(M.voidBlack).rbox(0, -.030, 1.8505, .052, .052, .002, 0);
-  // winch: compact drum, cream synthetic line
-  O.at([0, .148, -1.768], null, g => {
-    for (const s of [-1, 1]) { g.use(M.blackPoly).lathe((q => s > 0 ? q : q.reverse())([[0, s * .100], [.056, s * .100], [.060, s * .104], [.060, s * .132], [.050, s * .140], [.050, s * .215], [.044, s * .224], [0, s * .224]]), 20, { axis: 'x', wear: .5 }); g.rbox(s * .118, -.032, 0, .030, .066, .112, .004); g.use(M.zinc); if (!lo) for (let i = 0; i < 6; i++) g.bolt([s * .222, .034 * Math.cos(i * 1.047), .034 * Math.sin(i * 1.047)], [s, 0, 0], .0042); }
-    g.use(M.strap); if (lo) g.lathe([[.043, -.098], [.043, .098]], 14, { axis: 'x' }); else { const pr = []; for (let i = 0; i <= 42; i++) pr.push([.041 + .0055 * Math.abs(Math.sin(i / 42 * Math.PI * 14)), -.098 + .196 * i / 42]); g.lathe(pr, 18, { axis: 'x', crease: 60 }); } g.use(M.zinc); for (const z of [-.050, .050]) g.at([0, -.050, z], null, q => q.cyl(.008, .22, 8, { axis: 'x' }));
-  });
-  O.at([0, .020, -1.897], [-.154, Math.PI, 0], g => { g.use(M.alu).prism([[-.135, -.033], [.135, -.033], [.135, .033], [-.135, .033]], .018, { r: .005, c: .012, holes: [[[-.086, -.014], [.086, -.014], [.086, .014], [-.086, .014]].map(p => [...p, { r: .009, d: .018, c: .0135 }])] }); g.at([0, 0, -.017], null, q => q.use(M.voidBlack).prism([[-.090, -.016], [.090, -.016], [.090, .016], [-.090, .016]], .001, { r: 0, c: .001 })); for (const x of [-.112, .112]) g.use(M.zinc).bolt([x, 0, 0], [0, 0, 1], .008); });
-  O.rigid(BONE.HOOK, () => { hook(O, [.022, .004, -1.934], [0, 0, .25], .9); O.use(M.strap).tube([[.022, .028, -1.920], [.022, .014, -1.930]], .011, { seg: 6 }); });
+  winch(O, lo);
 }
 
 // ---- what a crawler carries: cooler, tool roll and rope in the back, recovery boards on the cage, whip aerial with a flag ---------------------------------
@@ -204,4 +198,13 @@ function kit(O, sym, lo) {
   O.use(M.zinc); for (const z of [.56, 1.21]) { O.at([.34, 1.300, z], null, g => { g.cyl(.006, .05, 8); g.at([0, .020, 0], null, q => q.use(C.tube).cyl(.022, .012, 10)); g.use(M.zinc); }); O.use(C.tube).tube([[.12, 1.235, z], [.56, 1.235, z]], .010, { seg: 6 }); O.use(M.zinc); }
   const A = [-.748, .610, 1.560], H = 1.36, n = lo ? 7 : 14; O.use(C.tube).at(A, null, g => g.lathe([[.022, -.004], [.022, .006], [.013, .012], [.011, .030], [0, .032]], 12)); O.use(M.zinc).at([A[0], A[1] + .03, A[2]], null, g => { const p = [], m = lo ? 20 : 48; for (let i = 0; i <= m; i++) { const t = i / m; p.push([.008 * Math.cos(t * 40), t * .06, .008 * Math.sin(t * 40)]); } g.tube(p, .0022, { seg: 4, f: 0 }); });
   const at = i => [A[0], A[1] + .09 + H * i, A[2] + .05 * i * i]; O.blend(0, BONE.ANT, (x, y) => Math.max(0, Math.min(1, (y - A[1] - .09) / H)) ** 1.8, 0, () => { O.use(M.blackPoly).tube(Array.from({ length: n }, (_, i) => at(i / (n - 1))), .0032, { seg: 5, f: 0, rad: t => 1.2 - .6 * t }); O.use(C.amber).grid(lo ? 3 : 7, lo ? 2 : 3, (u, v, o) => { const p = at(.97 - .10 * v * (1 - u) - .05 * u); o.set(p[0] + .010 * Math.sin(u * 7 + v), p[1] - .02 * u, p[2] + .165 * u); }, [1, 0, 0], { two: true }); });
+}
+export function winch(O, lo) {
+  // winch: compact drum, cream synthetic line
+  O.at([0, .148, -1.768], null, g => {
+    for (const s of [-1, 1]) { g.use(M.blackPoly).lathe((q => s > 0 ? q : q.reverse())([[0, s * .100], [.056, s * .100], [.060, s * .104], [.060, s * .132], [.050, s * .140], [.050, s * .215], [.044, s * .224], [0, s * .224]]), 20, { axis: 'x', wear: .5 }); g.rbox(s * .118, -.032, 0, .030, .066, .112, .004); g.use(M.zinc); if (!lo) for (let i = 0; i < 6; i++) g.bolt([s * .222, .034 * Math.cos(i * 1.047), .034 * Math.sin(i * 1.047)], [s, 0, 0], .0042); }
+    g.use(M.strap); if (lo) g.lathe([[.043, -.098], [.043, .098]], 14, { axis: 'x' }); else { const pr = []; for (let i = 0; i <= 42; i++) pr.push([.041 + .0055 * Math.abs(Math.sin(i / 42 * Math.PI * 14)), -.098 + .196 * i / 42]); g.lathe(pr, 18, { axis: 'x', crease: 60 }); } g.use(M.zinc); for (const z of [-.050, .050]) g.at([0, -.050, z], null, q => q.cyl(.008, .22, 8, { axis: 'x' }));
+  });
+  O.at([0, .020, -1.897], [-.154, Math.PI, 0], g => { g.use(M.alu).prism([[-.135, -.033], [.135, -.033], [.135, .033], [-.135, .033]], .018, { r: .005, c: .012, holes: [[[-.086, -.014], [.086, -.014], [.086, .014], [-.086, .014]].map(p => [...p, { r: .009, d: .018, c: .0135 }])] }); g.at([0, 0, -.017], null, q => q.use(M.voidBlack).prism([[-.090, -.016], [.090, -.016], [.090, .016], [-.090, .016]], .001, { r: 0, c: .001 })); for (const x of [-.112, .112]) g.use(M.zinc).bolt([x, 0, 0], [0, 0, 1], .008); });
+  O.rigid(BONE.HOOK, () => { hook(O, [.022, .004, -1.934], [0, 0, .25], .9); O.use(M.strap).tube([[.022, .028, -1.920], [.022, .014, -1.930]], .011, { seg: 6 }); });
 }

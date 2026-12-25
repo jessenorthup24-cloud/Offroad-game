@@ -1,6 +1,6 @@
 # Deeprut
 
-Off-road driving in the browser: seven trucks to earn, five regions, deformable mud, a winch, trailer hauls, rescue calls, and fuel you have to plan for. It installs as an app and plays offline.
+Off-road driving in the browser: eight trucks to earn, five regions, deformable mud, a winch, trailer hauls, rescue calls, and fuel you have to plan for. It installs as an app and plays offline.
 
 **Play:** https://jessenorthup24-cloud.github.io/Offroad-game/
 

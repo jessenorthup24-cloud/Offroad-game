@@ -15,7 +15,7 @@ export function createWreck(spec,NW,emit){
     const h=Math.pow(e,1.6); lamps(p,e,front); if(front&&!skid&&kind!=='axle'){ const was=W.rad; W.rad=Math.min(1,W.rad+.034*h/W.tough); if(was<.5&&W.rad>=.5)tell('radiator'); }
     if(skid&&z>-.1){ const was=W.skid; W.skid=Math.min(1,W.skid+.06*h/W.tough); if(was<.5&&W.skid>=.5)tell('tank'); } };
   const lamps=(p,e,front)=>{ if(!front||Math.abs(p[0])<B.halfW*.35)return; const s=p[0]<0?0:1; W.lampA[s]+=.14*e*(p[1]>B.hood-.45?1.5:.7); if(W.lampA[s]>.6&&!W.lamp[s]){ W.lamp[s]=1; tell('lamp',s); } };
-  const glass=a=>{ const was=W.glass; W.glass=Math.min(1,W.glass+a); W.ver++; if(was<.25&&W.glass>=.25)tell('glass'); };
+  const glass=a=>{ if(spec.open)return; const was=W.glass; W.glass=Math.min(1,W.glass+a); W.ver++; if(was<.25&&W.glass>=.25)tell('glass'); };
   // a hub or an axle housing clouted sideways: bends the steering arms, cuts sidewalls
   W.wheelHit=(i,e,surf,nose)=>{ if(W.mode!==1)return; e-=1.5; if(e<=0)return; if(i<2){ const was=Math.abs(W.toe[i]); W.toe[i]=clamp(W.toe[i]+(i?1:-1)*.010*Math.pow(e,1.3)*(nose?1:.6)/W.tough,-.13,.13); W.ver++; if(was<.03&&Math.abs(W.toe[i])>=.03)tell('steer',i); } if(e>.6)cut(i,.16*e*(HARD.has(surf)?1:.4)); };
   const cut=(i,a)=>{ if(W.leak[i]||W.air[i]<.5)return; W.cut[i]+=a; if(W.cut[i]>=1){ W.leak[i]=.45; W.cut[i]=0; tell('tyre',i); } };
