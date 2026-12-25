@@ -23,7 +23,7 @@
 import { createWreck } from './damage.js';
 import * as THREE from 'three';
 import { TRUCK, SURFACE, WORLD } from './config.js';
-import { Ground } from './colliders.js';
+import { Ground, stoneDist, N as SN } from './colliders.js'; import { HULLS } from './vehicle-hulls.js';
 
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, sat = v => v < 0 ? 0 : v > 1 ? 1 : v, lerp = (a, b, t) => a + (b - a) * t;
 const smooth = (a, b, v) => { const t = sat((v - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -105,7 +105,7 @@ export const TUNE = {
 };
 
 // Chassis collision spheres [x,y,z,r], derived from spec.body. The last two must stay the belly skids.
-function bodyPoints(B) {
+export function bodyPoints(B) {
   const w = B.halfW, f = B.front, r = B.rear, b = B.bottom, h = B.hood, t = B.roof, c0 = B.cabFront, c1 = B.cabRear;
   return [
     [-w * .84, b + .12, f + .06, .10], [w * .84, b + .12, f + .06, .10], [0, b + .12, f + .02, .10],   // front bumper
@@ -120,6 +120,7 @@ function bodyPoints(B) {
   ];
 }
 
+const TAU_ = Math.PI * 2;
 export function createVehicle(ground, spec = TRUCK) {
   const tune = { ...TUNE, ...(spec.tune || {}) }; tune.gears = tune.gears.slice(); const G = WORLD.gravity, DT = 1 / tune.hz;
   const terr = ground.terrain;
@@ -150,10 +151,13 @@ export function createVehicle(ground, spec = TRUCK) {
   const PX = FP(), PZ = FP(), PH = FP(), PF = FP(), PMu = FP(), PS = new Int32Array(NW * 2 * NM), PN = new Int32Array(NW * 2);
   const slope = F4(), Vt = F4(), zEntry = F4(), hC = F4(), hbx = F4(), hbz = F4();
   let patchAge = 1e9, moved = 0, patchCount = 0; const S = Ground.make(), S2 = Ground.make();
-  // body contact points: chassis points, then the two diffs, then the four hub faces
-  const BP = (spec.bodyPoints || bodyPoints(spec.body)).map(p => p.slice()), BP0 = BP.map(p => p.slice()), nBody = BP.length, nPt = nBody + NA + NW, FN = (n = nPt) => new Float64Array(n);
+  // body contact points: chassis points, then the two diffs, then the hub faces, then both sidewalls of every tyre
+  const BP = (spec.bodyPoints || bodyPoints(spec.body)).map(p => p.slice()); BP.splice(-2, 0, ...(HULLS[spec === TRUCK ? 'bulldog' : spec.hull] || []).map(p => p.slice())); /* points that fill in the panels, measured on the mesh; the belly skids stay last */
+  const BP0 = BP.map(p => p.slice()), nBody = BP.length, nCap = nBody + NA, nWall = nCap + NW, nPt = nWall + NW * 2, FN = (n = nPt) => new Float64Array(n);
   const cH = FN().fill(-1e9), cF = FN().fill(-1e9), cNx = FN(), cNy = FN().fill(1), cNz = FN(), cX = FN(), cZ = FN(), cHit = FN(), cSurf = new Int32Array(nPt), cSkip = new Int32Array(nPt);
-  const bx = FN(nPt * 2), by = FN(nPt * 2), bz = FN(nPt * 2);      // two friction bristles per point: terrain, augment
+  const bx = FN(nPt * 4), by = FN(nPt * 4), bz = FN(nPt * 4);      // four friction bristles per point: terrain, augment, two stones
+  // contact planes against boulders, found once per patch: distance at the point where it was measured, and the normal
+  const gD = FN(nPt * 2).fill(1e9), gX = FN(nPt * 2), gY = FN(nPt * 2), gZ = FN(nPt * 2), gP = FN(nPt * 3), wallC = FN(NW * 2), wallS = FN(NW * 2), wallR = R0 - .07, wallE = W * .5 - .06, wBlock = new Uint8Array(NW), stones = [], NWA = 10, WA = Array.from({ length: NWA }, (_, i) => [Math.cos(i * TAU_ / NWA), Math.sin(i * TAU_ / NWA)]);
   const close = [], trees = [], treeImp = new Map(); let bodyWater = -1e9;
 
   const wk = createWreck(spec, NW, (e, d) => emit(e, d)), stub = F4(), wr = F4(), hp = [0, 0, 0], hd = [0, 0, 0], drv = i => i > 1 || awd; let wkV = 0;
@@ -216,15 +220,15 @@ export function createVehicle(ground, spec = TRUCK) {
   const put = (k, x, z, h, f, mu, surf) => { PX[k] = x; PZ[k] = z; PH[k] = h; PF[k] = f < h ? f : h; PMu[k] = mu; PS[k] = surf; };
   function samplePatches() {
     patchAge = 0; moved = 0; patchCount++; ground.focus(px, pz, bogie ? 8 : 6);
-    close.length = 0; trees.length = 0; const near = ground.near;
-    for (let i = 0; i < near.length; i++) { const o = near[i], d = Math.hypot(o.x - px, o.z - pz) - o.br; if (d < (bogie ? 5 : 3.4)) (o.t === 4 ? trees : close).push(o); }
+    close.length = 0; trees.length = 0; stones.length = 0; const near = ground.near;
+    for (let i = 0; i < near.length; i++) { const o = near[i], d = Math.hypot(o.x - px, o.z - pz) - o.br; if (d < (bogie ? 5 : 3.4)) (o.t === 4 ? trees : o.t === 5 ? stones : close).push(o); }
     // centre each patch where the wheel will be half-way through the patch's life
     const sp = Math.hypot(vx, vz), lead = sp > .2 ? Math.min(.006, .1 / sp) : 0, dx = vx * lead, dz = vz * lead;
     for (let i = 0; i < NW; i++) {
-      const fl = Math.hypot(FX[i], FZ[i]) || 1, ex = FX[i] / fl, ez = FZ[i] / fl, reach = R0 * .9; let hf = 0, hr = 0, hc = 0, fc = 0;
+      const fl = Math.hypot(FX[i], FZ[i]) || 1, ex = FX[i] / fl, ez = FZ[i] / fl, reach = R0 * .9; wBlock[i] = 0; let hf = 0, hr = 0, hc = 0, fc = 0;
       for (let l = 0; l < 2; l++) {
         const w = l ? LW : -LW, b = (i * 2 + l) * NM, qx_ = HX[i] + AX[i] * w - UX[i] * reach + dx, qz_ = HZ[i] + AZ[i] * w - UZ[i] * reach + dz; let n = 0, ph = 0, pf = 0;
-        ground.sample(qx_, qz_, S); const blocked = S.obj && S.h > HY[i] - .12, src = blocked ? terr : ground; // a tyre sliding sideways into a tall wall must not see the wall's top as ground
+        ground.sample(qx_, qz_, S); const blocked = S.obj && S.h > HY[i] - .12; if (blocked) wBlock[i] = 1; const src = blocked ? terr : ground; // a tyre sliding sideways into a tall wall must not see the wall's top as ground
         for (let j = 0; j < NB; j++) {
           const a = A0 + j * SP, x = qx_ + ex * a, z = qz_ + ez * a; src.sample(x, z, S2);
           if (j > 0 && Math.abs(S2.h - ph) > .2 && n < NM - (NB - j) - 2) { // steep step: bisect, so that the edge does not move with the sample grid
@@ -245,10 +249,28 @@ export function createVehicle(ground, spec = TRUCK) {
       Vt[i] = s - slope[i] * la; zEntry[i] = Math.max(0, s - (fwd > 0 ? hf : hr)); wWater[i] = wat; wWet[i] = wet;
       if (hc - fc < .008 && Vt[i] - hc < .03) { V0[i] = hc; zk[i] = 0; } else if (V0[i] < fc - .5 || V0[i] > hc + 1.2) V0[i] = Math.max(Vt[i], hc);
     }
-    for (let k = 0; k < nPt; k++) { // body points: only the ones close to the ground are refreshed every patch
+    for (let k = 0; k < nWall; k++) { // body points: only the ones close to the ground are refreshed every patch
       if (cSkip[k] > 0) { cSkip[k]--; continue; }
-      pointPos(k); terr.sample(P0, P2, S); cX[k] = P0; cZ[k] = P2; cH[k] = S.h; cF[k] = Math.min(S.h, S.firm); cNx[k] = S.nx; cNy[k] = Math.max(.15, S.ny); cNz[k] = S.nz; cSurf[k] = S.surf;
-      const gap = P1 - S.h; cSkip[k] = gap > 2.2 ? 5 : gap > 1.1 ? 2 : 0; if (k === nBody - 1) bodyWater = S.water;
+      pointPos(k); const e = Pr > .2 ? Pr * .8 : 0, X = P0 - cNx[k] * e, Z = P2 - cNz[k] * e; terr.sample(X, Z, S); cX[k] = X; cZ[k] = Z;   /* a big sphere touches where the slope faces it, not straight below */  cH[k] = S.h; cF[k] = Math.min(S.h, S.firm); cNx[k] = S.nx; cNy[k] = Math.max(.15, S.ny); cNz[k] = S.nz; cSurf[k] = S.surf;
+      const gap = P1 - S.h; cSkip[k] = gap > 2.2 ? 5 : gap > 1.1 ? 2 : gap > .5 ? 1 : 0; if (k === nBody - 1) bodyWater = S.water;
+    }
+    boulders();
+  }
+
+  // Nearest one or two boulders to every body point, and the deepest spot on each tyre sidewall
+  function boulders() {
+    const n = stones.length; gD.fill(1e9); if (!n) return;
+    for (let k = 0; k < nWall; k++) {
+      const q = k * 2; pointPos(k); gP[k * 3] = P0; gP[k * 3 + 1] = P1; gP[k * 3 + 2] = P2;
+      for (let j = 0; j < n; j++) { const o = stones[j], dx = P0 - o.x, dz = P2 - o.z, e = o.br + .4; if (dx * dx + dz * dz > e * e) continue; const d = stoneDist(o, P0, P1, P2, .3); if (d > .35) continue; let t = q; if (d < gD[q]) { gD[q + 1] = gD[q]; gX[q + 1] = gX[q]; gY[q + 1] = gY[q]; gZ[q + 1] = gZ[q]; } else if (d < gD[q + 1]) t = q + 1; else continue; gD[t] = d; gX[t] = SN[0]; gY[t] = SN[1]; gZ[t] = SN[2]; }
+    }
+    for (let i = 0; i < NW; i++) for (let j = 0; j < n; j++) {
+      const o = stones[j], ex = HX[i] - o.x, ez = HZ[i] - o.z, e = o.br + R0 + .1; if (ex * ex + ez * ez > e * e || stoneDist(o, HX[i], HY[i], HZ[i], R0 + .15) > 1e8) continue;
+      for (let side = 0; side < 2; side++) {
+        const w = i * 2 + side, k = nWall + w, q = k * 2, sg = side ? 1 : -1; if (stoneDist(o, HX[i] + AX[i] * sg * wallE, HY[i] + AY[i] * sg * wallE, HZ[i] + AZ[i] * sg * wallE) > wallR + .1) continue;
+        for (let m = 0; m < NWA; m++) { const c = WA[m][0] * wallR, u = WA[m][1] * wallR, x = HX[i] + AX[i] * sg * wallE + FX[i] * c + UX[i] * u, y = HY[i] + AY[i] * sg * wallE + FY[i] * c + UY[i] * u, z = HZ[i] + AZ[i] * sg * wallE + FZ[i] * c + UZ[i] * u, d = stoneDist(o, x, y, z, .15); if (d >= gD[q] || d > .15) continue;
+          const lat = (SN[0] * AX[i] + SN[1] * AY[i] + SN[2] * AZ[i]) * sg; if (lat > (wBlock[i] ? .2 : -.35)) continue; gD[q] = d; gX[q] = SN[0]; gY[q] = SN[1]; gZ[q] = SN[2]; wallC[w] = c; wallS[w] = u; gP[k * 3] = x; gP[k * 3 + 1] = y; gP[k * 3 + 2] = z; }
+      }
     }
   }
 
@@ -257,7 +279,7 @@ export function createVehicle(ground, spec = TRUCK) {
   function pointPos(k) {
     if (k < nBody) { const p = BP[k]; Plx = p[0] - cx; Ply = p[1] - cy; Plz = p[2] - cz; Pr = p[3]; Pa = -1; }
     else if (k < nBody + NA) { Pa = k - nBody; Plx = -cx; Ply = restY + heave[Pa] - .01 + tune.portal - cy; Plz = ZA[Pa] - cz; Pr = tune.diffR; }   // differential housings
-    else { const i = k - nBody - NA, s = i & 1 ? 1 : -1, e = W * .5 - .12; Pa = i >> 1; Pr = .15; P0 = HX[i] + AX[i] * s * e; P1 = HY[i] + AY[i] * s * e; P2 = HZ[i] + AZ[i] * s * e; const rx = P0 - px, ry = P1 - py, rz = P2 - pz; Plx = m0 * rx + m1 * ry + m2 * rz; Ply = m3 * rx + m4 * ry + m5 * rz; Plz = m6 * rx + m7 * ry + m8 * rz; return; }
+    else { let i = k - nCap, s = i & 1 ? 1 : -1, e = W * .5 - .12, c = 0, u = 0; Pr = .15; if (k >= nWall) { const w = k - nWall; i = w >> 1; s = w & 1 ? 1 : -1; e = wallE; Pr = .06; c = wallC[w]; u = wallS[w]; } Pa = i >> 1; P0 = HX[i] + AX[i] * s * e + FX[i] * c + UX[i] * u; P1 = HY[i] + AY[i] * s * e + FY[i] * c + UY[i] * u; P2 = HZ[i] + AZ[i] * s * e + FZ[i] * c + UZ[i] * u; const rx = P0 - px, ry = P1 - py, rz = P2 - pz; Plx = m0 * rx + m1 * ry + m2 * rz; Ply = m3 * rx + m4 * ry + m5 * rz; Plz = m6 * rx + m7 * ry + m8 * rz; return; }
     P0 = px + m0 * Plx + m3 * Ply + m6 * Plz; P1 = py + m1 * Plx + m4 * Ply + m7 * Plz; P2 = pz + m2 * Plx + m5 * Ply + m8 * Plz;
   }
   // World force at the current point. Points on an axle push the axle vertically and the chassis horizontally.
@@ -287,7 +309,7 @@ export function createVehicle(ground, spec = TRUCK) {
   function toLocal(nx, ny, nz) { hd[0] = m0 * nx + m1 * ny + m2 * nz; hd[1] = m3 * nx + m4 * ny + m5 * nz; hd[2] = m6 * nx + m7 * ny + m8 * nz; hp[0] = Plx + cx - hd[0] * Pr; hp[1] = Ply + cy - hd[1] * Pr; hp[2] = Plz + cz - hd[2] * Pr; }
   function crumple(k, d) { const p = BP[k], q = BP0[k]; for (let i = 0; i < 3; i++) p[i] = q[i] + clamp(p[i] + hd[i] * d - q[i], -.13, .13); }    // bent metal stays bent: the contact point moves in with it
   function struck(k, e, nx, ny, nz) {
-    toLocal(nx, ny, nz); const B = spec.body; if (k >= nBody + NA) { const i = k - nBody - NA; wk.wheelHit(i, e * (.4 + Math.abs(hd[0])), 5, hd[2] > .5); return; }
+    toLocal(nx, ny, nz); const B = spec.body; if (k >= nWall) { wk.wheelHit(k - nWall >> 1, e * .5, 1, false); return; } if (k >= nBody + NA) { const i = k - nBody - NA; wk.wheelHit(i, e * (.4 + Math.abs(hd[0])), 5, hd[2] > .5); return; }
     if (k >= nBody) { if (k === nBody) { const i = hd[0] > 0 ? 0 : 1; wk.wheelHit(i, e * .9, 0, true); } return; }
     const skid = k >= nBody - 2; wk.hit(e, hp, hd, skid ? 'skid' : hp[1] > B.roof - .35 ? 'roof' : hp[2] < B.front + .15 && hp[1] < B.bottom + .45 || hp[2] > B.rear - .25 && hp[1] < B.bottom + .5 ? 'bumper' : 'panel'); if (!skid && e > 1.6) crumple(k, .006 * (e - 1.1));
   }
@@ -463,17 +485,22 @@ export function createVehicle(ground, spec = TRUCK) {
   function body() {
     bellyN = restN = 0; const side = m4 < .5;
     for (let k = 0; k < nPt; k++) {
-      if (cHit[k] > 0) cHit[k] -= DT; const near = cSkip[k] === 0, cap = k >= nBody + NA, belly = k >= nBody - 2 && !cap; if (near || close.length) pointPos(k); else continue;
+      if (cHit[k] > 0) cHit[k] -= DT; const wall = k >= nWall, g0 = gD[k * 2], stone = g0 < .35, near = !wall && cSkip[k] === 0, cap = k >= nCap, belly = k >= nBody - 2 && !cap; if (near || stone || close.length && !wall) pointPos(k); else continue;
       if (near && (!cap || side)) {
         const g = -((P0 - cX[k]) * cNx[k] + (P2 - cZ[k]) * cNz[k]) / cNy[k], ps = (cH[k] + g - P1) * cNy[k] + Pr;
         if (ps > 0) {
-          const sd = SURFACE[cSurf[k]], hard = Math.max(0, (cF[k] + g - P1) * cNy[k] + Pr), sft = ps - hard, ks = Math.min(3e5, sd.bearing * (sd.bearing < 100 ? tune.bellySoft : 1000)), n = pointContact(k, k * 2, cNx[k], cNy[k], cNz[k], ks * sft + tune.bodyK * hard + 3e6 * hard * hard, hard > 0 ? tune.bodyK : ks, tune.bodyMu * (hard > 0 ? 1 : sd.bearing < 200 ? .45 : .9));
+          const sd = SURFACE[cSurf[k]], hard = Math.max(0, (cF[k] + g - P1) * cNy[k] + Pr), sft = ps - hard, ks = Math.min(3e5, sd.bearing * (sd.bearing < 100 ? tune.bellySoft : 1000)), n = pointContact(k, k * 4, cNx[k], cNy[k], cNz[k], ks * sft + tune.bodyK * hard + 3e6 * hard * hard, hard > 0 ? tune.bodyK : ks, tune.bodyMu * (hard > 0 ? 1 : sd.bearing < 200 ? .45 : .9));
           restN += n; if (belly) bellyN += n; if (sft > .02 && n > 0) { const c = 2600 * sd.drag * sft; pointForce(-vx * c, 0, -vz * c); }                                              // a hull dragged through mud
-        } else bx[k * 2] = by[k * 2] = bz[k * 2] = 0;
+        } else bx[k * 4] = by[k * 4] = bz[k * 4] = 0;
       }
-      if (close.length) {
+      if (close.length && !wall) {
         let best = 0, nx = 0, ny = 1, nz = 0; for (let j = 0; j < close.length; j++) if (sphereVs(close[j], P0, P1, P2, Pr) && Qp > best) { best = Qp; nx = Qx; ny = Qy; nz = Qz; }
-        const s = k * 2 + 1; if (best > 0) { best = Math.min(best, .4); const n = pointContact(k, s, nx, ny, nz, tune.bodyK * best + 3e6 * best * best, tune.bodyK, tune.bodyMu); if (belly) bellyN += n; } else bx[s] = by[s] = bz[s] = 0;
+        const s = k * 4 + 1; if (best > 0) { best = Math.min(best, .4); const n = pointContact(k, s, nx, ny, nz, tune.bodyK * best + 3e6 * best * best, tune.bodyK, tune.bodyMu); if (belly) bellyN += n; } else bx[s] = by[s] = bz[s] = 0;
+      }
+      if (stone) for (let j = 0; j < 2; j++) {
+        const q = k * 2 + j, s = k * 4 + 2 + j; if (gD[q] > 1) { bx[s] = by[s] = bz[s] = 0; continue; }
+        const d = Pr - gD[q] - (P0 - gP[k * 3]) * gX[q] - (P1 - gP[k * 3 + 1]) * gY[q] - (P2 - gP[k * 3 + 2]) * gZ[q]; if (d <= 0) { bx[s] = by[s] = bz[s] = 0; continue; }
+        const p = Math.min(d, .4); if (wall) { pointContact(k, s, gX[q], gY[q], gZ[q], 1.4e5 * p + 1.6e6 * p * p, 1.4e5, .35); continue; } const n = pointContact(k, s, gX[q], gY[q], gZ[q], tune.bodyK * p + 3e6 * p * p, tune.bodyK, tune.bodyMu); restN += n; if (belly) bellyN += n;
       }
     }
   }
@@ -652,6 +679,7 @@ export function createVehicle(ground, spec = TRUCK) {
     qx = q.x; qy = q.y; qz = q.z; qw = q.w; rot(); heave.fill(0); phi.fill(0); zero(); hold = 1; steer = 0; thr = brk = 0; if (gmode === 'auto') gear = 1; const H = -restY + R0 - .034;
     px = x + m3 * H + m0 * cx + m3 * cy + m6 * cz; py = mean + m4 * H + m1 * cx + m4 * cy + m7 * cz; pz = z + m5 * H + m2 * cx + m5 * cy + m8 * cz;
     wheelFrames(); let lift = 0; for (let k = 0; k < nBody; k++) { pointPos(k); ground.sample(P0, P2, S, P1 + .6); lift = Math.max(lift, S.h - (P1 - Pr)); } if (lift > 0) py += lift + .02;   // no body sphere may start inside something
+    for (let n = 0; n < 14; n++) { samplePatches(); let b = .01, q = -1; for (let k = 0; k < nPt; k++) if (gD[k * 2] < 1) { pointPos(k); const d = Pr - gD[k * 2]; if (d > b) { b = d; q = k * 2; } } if (q < 0) break; b += .015; px += gX[q] * b; py += Math.max(0, gY[q]) * b; pz += gZ[q] * b; wheelFrames(); }   // nor beside a boulder with a door in it
     ox = px; oy = py; oz = pz; oqx = qx; oqy = qy; oqz = qz; oqw = qw; acc = 0; wheelFrames(); samplePatches(); save(); publish(1); if (trl) towBehind();
   }
 
@@ -675,7 +703,7 @@ export function createVehicle(ground, spec = TRUCK) {
     repair(a = 1) { if (a >= 1) v.setParts(null); damage = Math.max(0, damage - a); temp = Math.min(temp, .4); if (!engineOn) startEngine(); state.damage = damage; state.temp = temp; state.engineOn = engineOn; },
     on(e, fn) { (listeners[e] = listeners[e] || []).push(fn); return v; }, off(e, fn) { if (listeners[e]) listeners[e] = listeners[e].filter(f => f !== fn); },
     // for tests and debug overlays
-    debug: { heave, zk, hold: () => hold, patches: () => patchCount, drive: () => drvF, turbine: () => wd * RPM, V0,
+    debug: { heave, hits: () => Array.from(cHit, (h, k) => h > .14 ? k : -1).filter(k => k >= 0), BP, nBody, gaps: () => { const o = []; for (let k = 0; k < nPt; k++) { if (gD[k * 2] > 1) continue; pointPos(k); o.push([k, Pr - gD[k * 2] - (P0 - gP[k * 3]) * gX[k * 2] - (P1 - gP[k * 3 + 1]) * gY[k * 2] - (P2 - gP[k * 3 + 2]) * gZ[k * 2]]); } return o; }, zk, hold: () => hold, patches: () => patchCount, drive: () => drvF, turbine: () => wd * RPM, V0,
       setVel(x, y, z, a = 0, b = 0, c = 0) { vx = x; vy = y; vz = z; wx = a; wy = b; wz = c; const f = speedLong(); for (let i = 0; i < NW; i++) om[i] = f / R0; wd = f / R0 * gearRatio(gear); hold = 0; },
       raise(h) { py += h; oy += h; heave.fill(-droop * .8); }, setPose(x, y, z, q) { qx = q.x; qy = q.y; qz = q.z; qw = q.w; rot(); px = x + m0 * cx + m3 * cy + m6 * cz; py = y + m1 * cx + m4 * cy + m7 * cz; pz = z + m2 * cx + m5 * cy + m8 * cz; zero(); },
       energy() { const a = m0 * wx + m1 * wy + m2 * wz, b = m3 * wx + m4 * wy + m5 * wz, c = m6 * wx + m7 * wy + m8 * wz; return .5 * M * (vx * vx + vy * vy + vz * vz) + .5 * (Ix * a * a + Iy * b * b + Iz * c * c) + M * G * py; } },

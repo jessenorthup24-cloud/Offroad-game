@@ -3,7 +3,7 @@
 // Frame: origin on the deck surface midway between the axles, forward -Z, right +X, up +Y.
 import * as THREE from 'three';
 import { SURFACE, WORLD } from './config.js';
-import { Colliders } from './colliders.js';
+import { Colliders, stoneDist, N as SN } from './colliders.js';
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, sat = v => v < 0 ? 0 : v > 1 ? 1 : v, lerp = (a, b, t) => a + (b - a) * t;
 export const TRAILER = {
   mass: 980, com: [0, -.20, -.30], size: [2.1, .35, 5.6], deck: .66, deckZ: [-3.0, 2.0], halfW: 1.31, // deck: height above level ground
@@ -81,7 +81,7 @@ export function createTrailer(ground) {
     const j = k * 3, X = ux - un * nx, Y = uy - un * ny, Z = uz - un * nz, kt = K * .4, c = .4 * Math.sqrt(kt * 300); let a = bri[j] + X * DT, b = bri[j + 1] + Y * DT, d = bri[j + 2] + Z * DT; const B = Math.hypot(a, b, d) * kt, lim = mu_ * N; if (B > lim) { const s = lim / B; a *= s; b *= s; d *= s; } bri[j] = a; bri[j + 1] = b; bri[j + 2] = d; let A1 = -kt * a - c * X, A2 = -kt * b - c * Y, A3 = -kt * d - c * Z; const q = Math.hypot(A1, A2, A3); if (q > lim) { const s = lim / q; A1 *= s; A2 *= s; A3 *= s; } addF(nx * N + A1, ny * N + A2, nz * N + A3, rx, ry, rz); }
   function body(DT) { for (let k = 0; k < nP; k++) { if (k === NJ && coupled || k >= NL && !loadKind) continue; point(k); const r = BP[k][3], j = k * 3, g = -((P0 - cXZ[k * 2]) * cN[j] + (P2 - cXZ[k * 2 + 1]) * cN[j + 2]) / cN[j + 1], pen = (cH[k] + g - P1) * cN[j + 1] + r; let hit = false;
       if (pen > 0) { hit = true; const b = SURFACE[cSf[k]].bearing; push(k, cN[j], cN[j + 1], cN[j + 2], pen, k === NJ ? 3e5 : b < 200 ? 9e4 : 4.5e5, k === NJ ? 1.1 : .5, DT); }
-      for (const o of close) { const h = Colliders.top(o, P0, P2); if (h > -1e8 && P1 - r < h && h - P1 < .55) { hit = true; const e = .08, dx = Colliders.top(o, P0 + e, P2), dz = Colliders.top(o, P0, P2 + e); let nx = dx > -1e8 ? (h - dx) / e : 0, nz = dz > -1e8 ? (h - dz) / e : 0; const l = 1 / Math.hypot(nx, 1, nz); push(k, nx * l, l, nz * l, (h - P1 + r) * l, 4.5e5, .45, DT); } }
+      for (const o of close) { if (o.t === 5) { const e = o.br + r, X = P0 - o.x, Z = P2 - o.z; if (X * X + Z * Z > e * e) continue; const d = stoneDist(o, P0, P1, P2, r); if (d < r) { hit = true; push(k, SN[0], SN[1], SN[2], Math.min(r - d, .4), 4.5e5, .45, DT); } continue; } const h = Colliders.top(o, P0, P2); if (h > -1e8 && P1 - r < h && h - P1 < .55) { hit = true; const e = .08, dx = Colliders.top(o, P0 + e, P2), dz = Colliders.top(o, P0, P2 + e); let nx = dx > -1e8 ? (h - dx) / e : 0, nz = dz > -1e8 ? (h - dz) / e : 0; const l = 1 / Math.hypot(nx, 1, nz); push(k, nx * l, l, nz * l, (h - P1 + r) * l, 4.5e5, .45, DT); } }
       if (!hit) bri[j] = bri[j + 1] = bri[j + 2] = 0; } }
   // trunks and posts against the deck outline, in plan view
   function trunks(DT) { const n = Math.hypot(m6, m8); if (n < .3) return; const ex = -m6 / n, ez = -m8 / n, ax = -ez, az = ex, X = px - (m0 * cx + m3 * cy + m6 * cz), Z = pz - (m2 * cx + m5 * cy + m8 * cz), Y = py;

@@ -15,7 +15,7 @@ export const SPEC = {
   driverEye: [-.36, .965, .06], cams: { cockpit: { local: [-.36, .965, .06], look: [-.345, -.02, -9] } },   // eye under the header, so the view is all sky and bonnet
   gauge: { rpm: 7000, kmh: 160 }, camScale: .86, camH: .90,
   // collision spheres on the real outline: bumper, visor, fender rails, bonnet, cage, belt, sliders, tail, spare, belly skids (last two)
-  bodyPoints: [
+  hull: 'kestrel', bodyPoints: [
     [-.36, .02, -1.80, .085], [.36, .02, -1.80, .085], [0, .02, -1.82, .085],
     [-.74, .41, -1.62, .08], [.74, .41, -1.62, .08], [-.88, .31, -1.45, .05], [.88, .31, -1.45, .05], [-.50, .49, -1.05, .07], [.50, .49, -1.05, .07],
     [-.54, 1.235, -.28, .055], [.54, 1.235, -.28, .055], [-.54, 1.235, .46, .055], [.54, 1.235, .46, .055],

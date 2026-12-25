@@ -19,7 +19,7 @@ export const SPEC = {
     wheel: { local: [-2.65, -.10, .55], look: [-.60, -.30, -2.6] },
   },
   // collision spheres [x,y,z,r]; the last two are the belly skids under gearbox and rear frame
-  bodyPoints: [
+  hull: 'ironhorn', bodyPoints: [
     [-.95, .13, -2.38, .12], [.95, .13, -2.38, .12], [0, .10, -2.37, .13], [-.48, .10, -2.37, .13], [.48, .10, -2.37, .13],   // front beam
     [-.68, .78, -2.02, .11], [.68, .78, -2.02, .11],                                                          // nose
     [-.76, 1.73, -1.44, .10], [.76, 1.73, -1.44, .10], [-.76, 1.73, -.54, .10], [.76, 1.73, -.54, .10],       // cab roof

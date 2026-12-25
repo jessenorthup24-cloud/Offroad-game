@@ -22,7 +22,7 @@ export const SPEC = {
     wheel: { local: [-3.05, .10, .05], look: [-.70, -.30, 2.30] },    // looks at the walking bogie, the part worth watching
   },
   // collision spheres [x,y,z,r]; the last two are the belly skids under gearbox and bogie frame
-  bodyPoints: [
+  hull: 'behemoth', bodyPoints: [
     [-1.05, .02, -3.33, .14], [1.05, .02, -3.33, .14], [0, .0, -3.38, .14], [-.52, .0, -3.38, .14], [.52, .0, -3.38, .14],            // bumper
     [-.62, 1.06, -3.12, .12], [.62, 1.06, -3.12, .12], [-1.08, .62, -3.05, .12], [1.08, .62, -3.05, .12],                              // nose, wings
     [-.80, 2.0, -1.16, .11], [.80, 2.0, -1.16, .11], [-.82, 2.0, .0, .11], [.82, 2.0, .0, .11],                                         // cab roof

@@ -9,6 +9,8 @@ import { SURFACE } from './config.js';
 const sat = v => v < 0 ? 0 : v > 1 ? 1 : v, clamp = (v, a, b) => v < a ? a : v > b ? b : v, lerp = (a, b, t) => a + (b - a) * t, TAU = Math.PI * 2;
 
 // Overall mix. Edit here (or live through audio.mix).
+// `truck` scales the machine (engine, tyres, body, winch) against everything else; the player sets it as Truck volume.
+export const TRUCK_BUS = ['engine', 'tyres', 'body', 'winch'], TRUCK_TRIM = .62;
 export const MIX = { engine: .62, tyres: .62, body: .85, winch: .5, wind: .5, ambience: .45, rain: .55, ui: .55 };
 
 // ------------------------------------------------------------------------------------------------------------------ engine
@@ -120,7 +122,7 @@ const SHOTS = {
 
 // ------------------------------------------------------------------------------------------------------------------ mixer
 export function createAudio({ context = null, forceFallback = false } = {}) {
-  let ac = context, G = null, vol = .8, muted = false, started = false, engine = null, last = null, tAmb = 3, tCreak = 0, tSuck = 0, tStrain = 0, tPop = 0, voices = 0, simT = 0; const mix = { ...MIX }, bank = {}, loops = {}, prevStop = [0, 0, 0, 0], prevRoll = [0, 0], cool = {};
+  let ac = context, G = null, vol = .8, muted = false, started = false, engine = null, last = null, tAmb = 3, tCreak = 0, tSuck = 0, tStrain = 0, tPop = 0, voices = 0, simT = 0; const mix = { ...MIX }; let truckV = .8; const trim = k => TRUCK_BUS.includes(k) ? TRUCK_TRIM * truckV * truckV / .64 : 1; const bank = {}, loops = {}, prevStop = [0, 0, 0, 0], prevRoll = [0, 0], cool = {};
   // render textures in slices, starting straight away
   const jobs = [...Object.entries(LOOPS).map(([k, f]) => [k, f, 1]), ...Object.entries(SHOTS).map(([k, f]) => [k, f, 0])]; let pending = null;
   const work = () => { const j = jobs.shift(); if (!j) return false; const d = j[1](), b = new AudioBuffer({ length: d.length, numberOfChannels: 1, sampleRate: SR }); b.copyToChannel(d, 0); bank[j[0]] = b; if (j[2]) attach(j[0]); return true; };
@@ -135,7 +137,7 @@ export function createAudio({ context = null, forceFallback = false } = {}) {
 
   async function build() {
     const master = gain(ac.destination, 0), lim = ac.createDynamicsCompressor(); lim.threshold.value = -9; lim.knee.value = 6; lim.ratio.value = 14; lim.attack.value = .003; lim.release.value = .16; lim.connect(master); const pre = gain(lim, .9);
-    G = { master, lim, pre }; for (const k in MIX) G[k] = gain(pre, mix[k]);
+    G = { master, lim, pre }; for (const k in MIX) G[k] = gain(pre, mix[k] * trim(k));
     // cab filter: the engine and tyres are duller from inside
     G.cab = ac.createBiquadFilter(); G.cab.type = 'lowpass'; G.cab.frequency.value = 12000; G.cab.Q.value = .4; G.cab.connect(G.engine); for (const n in bank) if (LOOPS[n]) attach(n);
     if (context) while (work()); // offline: everything at once
@@ -195,6 +197,7 @@ export function createAudio({ context = null, forceFallback = false } = {}) {
     // engine character of the vehicle being driven (see EngineDSP)
     setEngine(V) { voice = V || {}; engine?.voice?.(voice); },
     mute(b) { muted = !!b; if (G) G.master.gain.setTargetAtTime(muted ? 0 : vol, ac.currentTime, .05); },                                 // ~0.15 s to silence
-    setMix(k, x) { if (k in mix) { mix[k] = x; if (G) set(G[k].gain, x); } }, dispose() { if (pending) clearTimeout(pending); jobs.length = 0; if (G && !context) ac.close(); G = null; },
+    setMix(k, x) { if (k in mix) { mix[k] = x; if (G) set(G[k].gain, x * trim(k)); } },
+    setTruck(v) { truckV = sat(v); if (G) for (const k of TRUCK_BUS) set(G[k].gain, mix[k] * trim(k), .06); }, dispose() { if (pending) clearTimeout(pending); jobs.length = 0; if (G && !context) ac.close(); G = null; },
   };
 }

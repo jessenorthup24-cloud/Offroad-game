@@ -17,7 +17,7 @@ export const SPEC = {
   driverEye: [-.31, .925, .03], cams: { cockpit: { local: [-.31, .925, .03], look: [-.30, .02, -9] }, hood: { local: [0, 1.17, -.34], look: [0, .30, -9] } },
   gauge: { rpm: 8000, kmh: 160 }, camScale: .95, camH: .94,
   // collision spheres on the tubes: nose, bonnet line, shock towers, cage, belt, sliders, tail, belly skids (last two)
-  bodyPoints: [
+  hull: 'tarantula', bodyPoints: [
     [-.22, .02, -1.60, .06], [.22, .02, -1.60, .06], [-.22, .25, -1.60, .06], [.22, .25, -1.60, .06],
     [-.46, .62, -1.35, .06], [.46, .62, -1.35, .06], [-.38, .44, -.78, .05], [.38, .44, -.78, .05],
     [-.49, 1.03, -.16, .05], [.49, 1.03, -.16, .05], [-.50, 1.06, .52, .05], [.50, 1.06, .52, .05],

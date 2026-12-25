@@ -12,5 +12,5 @@ export class Music{
   _note(){ const e=document.getElementById('song'); if(e)e.textContent=this.status(); }
   status(){ return this.mode==='off'?'Music is off.':this.now?`Now playing: ${this.title}.`:'Between songs.'; }
   set(m){ if(m==='off'){ this.tok++; this._drop(); } else if(this.on)this.next(); this._note(); }
-  _tick(dt){ const o=this.a.opt; if(this.away||this.mode==='off')return; if(!this.el){ this.wait-=dt; if(this.wait<=0)this.next(); return; } const goal=o.musicVol*o.vol*(this.low?.45:1); this.v+=(goal-this.v)*Math.min(1,dt*1.6); this.el.volume=Math.min(1,Math.max(0,this.v*this.v*1.15)); }
+  _tick(dt){ const o=this.a.opt; if(this.away||this.mode==='off')return; if(!this.el){ this.wait-=dt; if(this.wait<=0)this.next(); return; } const goal=(Math.min(1,o.musicVol*1.36)**1.2)*o.vol*(this.low?.45:1); /* at the defaults a song sits just above a cruising truck and level with one at full throttle */ this.v+=(goal-this.v)*Math.min(1,dt*1.6); this.el.volume=Math.min(1,Math.max(0,this.v)); }
 }

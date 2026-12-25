@@ -15,7 +15,7 @@ export const SPEC = {
   driverEye: [-.36, .985, .06], cams: { cockpit: { local: [-.36, .985, .06], look: [-.345, .02, -9] }, hood: { local: [0, 1.34, -.50], look: [0, .35, -9] } },
   gauge: { rpm: 7000, kmh: 160 }, camScale: .94, camH: .98,
   // collision spheres on the real outline: bumper, face, fenders, bonnet, cage, belt, sliders, tail, belly skids (last two)
-  bodyPoints: [
+  hull: 'gila', bodyPoints: [
     [-.36, .02, -1.80, .085], [.36, .02, -1.80, .085], [0, .02, -1.82, .085],
     [-.68, .47, -1.66, .085], [.68, .47, -1.66, .085], [-.72, .53, -1.10, .08], [.72, .53, -1.10, .08],
     [-.69, 1.215, -.34, .055], [.69, 1.215, -.34, .055], [-.68, 1.215, .50, .055], [.68, 1.215, .50, .055], [-.68, 1.21, 1.38, .055], [.68, 1.21, 1.38, .055],
