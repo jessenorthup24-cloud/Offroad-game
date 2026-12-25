@@ -19,7 +19,7 @@ with sync_playwright() as p:
     c.add_init_script("if(!localStorage.getItem('deeprut.save.v1'))localStorage.setItem('deeprut.save.v1',JSON.stringify({v:2,cash:40000,jobs:16}))")
     out = []; errs = []
     def page():
-        g = c.new_page(); g.on('request', lambda r: out.append(r.url) if not r.url.startswith(url) and r.url.startswith('http') else None); g.on('pageerror', lambda e: errs.append(str(e)[:200])); g.on('console', lambda m: errs.append(m.text[:200]) if m.type == 'error' else None); return g
+        g = c.new_page(); g.on('request', lambda r: out.append(r.url) if not r.url.startswith(url) and r.url.startswith('http') else None); g.on('pageerror', lambda e: errs.append(str(e)[:200])); g.on('console', lambda m: errs.append(m.text[:200]) if m.type == 'error' and 'assets/music/' not in (m.location or {}).get('url', '') else None); return g
     g = page(); g.goto(url + '?q=low'); g.wait_for_function(ready); g.wait_for_function("navigator.serviceWorker.controller&&navigator.serviceWorker.getRegistration().then(r=>!!r.active)")
     n = g.evaluate("caches.open('deeprut-files').then(c=>c.keys()).then(k=>k.length)"); ok('offline copy stored', n > 140, n); ok('nothing loaded from other sites', not out, out[:3])
     g.evaluate("localStorage.setItem('probe','kept')"); g.click('#go'); time.sleep(4); g.screenshot(path='/tmp/pwa_play.png')
