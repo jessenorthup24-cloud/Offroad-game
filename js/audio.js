@@ -86,7 +86,7 @@ const LOOPS = {
   rumble: () => norm(looped(filt(brown(6), 95, .8), .8), .2),
   hiss: () => norm(looped(filt(filt(noise(3), 1800, .6, 2), 5200, .7)), .1),
   rain: () => { const a = arr(3); grains(a, 900, (o, i) => { const q = rnd() ** 3; ping(o, i, 700 + 1900 * rnd(), .003 + .004 * rnd(), .6 * q, 0, .0003); }); return norm(looped(mixin(a, filt(filt(noise(3), 900, .7, 2), 6000), .22)), .12); },
-  stream: () => { const a = arr(5); grains(a, 150, (o, i) => ping(o, i, 380 + 1300 * rnd(), .008 + .02 * rnd(), .2 * rnd() ** 2, 900, .004)); return norm(looped(mixin(a, filt(noise(5), 1100, .6, 1), .16), .5), .09); },
+  stream: () => { const lo = filt(noise(6), 420, .6), hi = filt(noise(6), 1500, .5, 1); let e = .5, g = .5, f = .5, k = .5; for (let i = 0; i < lo.length; i++) { if (i % 3100 === 0) g = rnd(); if (i % 1900 === 0) k = rnd(); e += (g - e) * .0004; f += (k - f) * .0008; lo[i] = lo[i] * (.5 + e) + hi[i] * .34 * (.3 + 1.2 * f); } return norm(looped(lo, .6), .08); },   // running water: only noise, no ringing drops (those sounded like wooden chimes)
   insects: () => { const a = arr(4); for (const [f, r, g, o] of [[4300, 17, .3, 0], [5150, 23, .2, 1], [3650, 11, .22, 2]]) for (let i = 0; i < a.length; i++) { const t = i / SR, k = Math.max(0, Math.sin(TAU * r * t)) ** 3 * (.5 + .5 * Math.sin(TAU * t * .5 + o)); a[i] += Math.sin(TAU * f * t) * k * g; } return norm(looped(a), .05); },
 };
 const shot = (s, fn, rms = .16) => { const a = arr(s); fn(a); return norm(a, rms); }, chirp = (a, t0, f0, f1, d, g = .5, trill = 0) => { let p = 0; const n = d * SR | 0, i0 = t0 * SR | 0; for (let i = 0; i < n && i0 + i < a.length; i++) { const t = i / n; p += lerp(f0, f1, t) * (1 + trill * Math.sin(TAU * 34 * i / SR)) / SR; a[i0 + i] += Math.sin(TAU * p) * Math.sin(Math.PI * t) ** .7 * g; } };
@@ -113,9 +113,7 @@ const SHOTS = {
   load: () => shot(1, a => { ping(a, 0, 58, .1, 1, -30); puff(a, 0, .04, .6); ping(a, .22 * SR | 0, 88, .06, .5); metal(a.subarray(.22 * SR | 0), 300, .07, .2, 5); filt(a, 1900, .7); }, .18),
   stall: () => shot(1.2, a => { for (let k = 0, t = 0; k < 7; k++) { ping(a, t * SR | 0, 52 - k * 2, .035, .8 * (1 - k / 9)); puff(a, t * SR | 0, .012, .3 * (1 - k / 9)); t += .06 + k * .025; } filt(a, 800, .8); }, .16),
   bird1: () => echo(shot(1.6, a => { for (let k = 0; k < 5; k++) chirp(a, .05 + k * .19, 4200 - k * 160, 3300 - k * 120, .11, .5, .03); }, .06), .23, .12),
-  bird2: () => echo(shot(1.8, a => { chirp(a, .05, 2700, 2650, .28, .5); chirp(a, .42, 2250, 2230, .5, .5); }, .05), .3, .14),
   bird3: () => echo(shot(1.4, a => { for (let k = 0; k < 11; k++) chirp(a, .04 + k * .075, 5100, 4300, .045, .4); }, .04), .2, .1),
-  knockwood: () => echo(shot(1.4, a => { for (let k = 0; k < 13; k++) { ping(a, (.04 + k * .052) * SR | 0, 900, .008, .5 * (1 - k * .05)); } }, .06), .26, .18),
   hawk: () => echo(shot(2.6, a => { const b = arr(2.6); chirp(b, .05, 3350, 2350, 1.15, .4, .035); chirp(b, .05, 3420, 2410, 1.1, .2, .05); mixin(a, b); }, .05), .42, .25),
   steam: () => shot(2.4, a => { puff(a, 0, .55, .8, .25); filt(a, 2100, .6, 2); }, .06),
 };
@@ -176,9 +174,9 @@ export function createAudio({ context = null, forceFallback = false } = {}) {
     const W = s.winch, T = W?.active ? W.tension : 0; loop('hum', W?.active && W.reeling ? .8 : 0, W?.reeling < 0 ? 1.25 : lerp(1.15, .72, sat(T / 55000)), 2600, .05); tStrain -= dt; if (T > 16000 && tStrain < 0) { play('strain', .2 + .6 * sat(T / 60000), .8 + .5 * sat(T / 60000) + rnd() * .1, 'winch'); tStrain = .5 + rnd() * 1.2; }
     // wind: airspeed + weather + biome
     const amb = env.wind ?? .6, gust = .65 + .35 * Math.sin(simT * .37) * Math.sin(simT * .23 + 1), exposed = B[2] * .8 + B[4] * .5 + B[1] * .35 + .15; loop('wind', sat(sp / 30) ** 1.5 * .9 + gust * exposed * Math.min(1.4, .3 + amb * .5) * .5, .7 + sp * .018 + gust * .25, 350 + sp * 55 + gust * 500 * (1 + B[2]), .25);
-    const day = env.timeOfDay === undefined ? 1 : sat((env.timeOfDay - 5.5) * 1.2) * sat((20 - env.timeOfDay) * 1.2), quiet = 1 - .7 * sat(sp / 16), rain = env.rain || 0; loop('rain', rain * .9, inside ? .8 : 1, inside ? 3200 : 7000, .8); loop('stream', B[0] * .35 * quiet, 1, 4000, .8); loop('insects', (B[0] * (1 - day) * .7 + B[1] * (1 - day) * .5) * quiet * (1 - rain), 1, 9000, 1);
+    const day = env.timeOfDay === undefined ? 1 : sat((env.timeOfDay - 5.5) * 1.2) * sat((20 - env.timeOfDay) * 1.2), quiet = 1 - .7 * sat(sp / 16), rain = env.rain || 0; loop('rain', rain * .9, inside ? .8 : 1, inside ? 3200 : 7000, .8); loop('stream', (env.water || 0) * (1 - B[2]) * .5 * quiet, 1, 3600, .8); loop('insects', (B[0] * (1 - day) * .7 + B[1] * (1 - day) * .5) * quiet * (1 - rain), 1, 9000, 1);
     loop('rumble', B[3] * (.36 + .25 * Math.sin(simT * .21)) + B[4] * gust * .6 + B[2] * .22 * gust, B[4] > .5 ? 1.15 : .8, 60 + 80 * B[3] + 120 * B[4], .8); loop('hiss', B[3] * .3 * (.6 + .4 * Math.sin(simT * .5)) + B[4] * .22 * gust, .8, 5200, .8);
-    tAmb -= dt; if (tAmb < 0) { tAmb = 2.5 + rnd() * 7; if (rnd() < quiet && rain < .5) { const pan = bi() * .8; if (B[0] > .5 && day > .4) play(['bird1', 'bird2', 'bird3', 'knockwood'][rnd() * 4 | 0], .25 + rnd() * .4, .85 + rnd() * .3, 'ambience', pan); else if (B[1] > .5 && day > .3) { if (rnd() < .4) play('hawk', .3 + rnd() * .3, .9 + rnd() * .2, 'ambience', pan); } else if (B[3] > .4) play('steam', .4 + rnd() * .6, .7 + rnd() * .6, 'ambience', pan); } }
+    tAmb -= dt; if (tAmb < 0) { tAmb = 2.5 + rnd() * 7; if (rnd() < quiet && rain < .5) { const pan = bi() * .8; if (B[0] > .5 && day > .4) play(rnd() < .6 ? 'bird1' : 'bird3', .25 + rnd() * .4, .85 + rnd() * .3, 'ambience', pan); else if (B[1] > .5 && day > .3) { if (rnd() < .4) play('hawk', .3 + rnd() * .3, .9 + rnd() * .2, 'ambience', pan); } else if (B[3] > .4) play('steam', .4 + rnd() * .6, .7 + rnd() * .6, 'ambience', pan); } }
   }
 
   // ---------------------------------------------------------------- one-shots. Unknown names are ignored

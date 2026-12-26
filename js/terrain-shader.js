@@ -76,12 +76,15 @@ void planar( int L, vec2 q, vec2 qx, vec2 qy, float k, float turn, out vec4 A, o
       if( f < .99 ) tap( L, uv + oa, dx, dy, A, g, w * ( 1. - f ), c, sn ); if( f > .01 ) tap( L, uv + ob, dx, dy, A, g, w * f, c, sn ); } else
 #endif
     { vec4 B = vec4( 0. ); vec2 gb = vec2( 0. ); tap( L, uv, dx, dy, B, gb, w, c, sn ); if( L == 8 && lv > .5 ) B = mix( vec4( .50, .335, .175, .5 ) * w, B, lv > 1.5 ? .25 : .5 ); A += B; g += gb * gk; } }
-#if TERRAIN_TIER > 2
-  // grain finer than the scan holds: the same scan again, five times smaller, as a modulation around its own mean
-  if( lodI < .5 && lodF < .98 ){ float f5 = rockL ? 5.3 : 4.1, k5 = ( 1. - lodF ) * ( rockL ? .85 : .45 ); vec2 uv = q * s0 * f5 + .37, dx = qx * s0 * f5, dy = qy * s0 * f5; vec4 d = textureGrad( tAlb, vec3( uv, float(L) ), dx, dy ); vec3 m = max( textureLod( tAlb, vec3( uv, float(L) ), 8. ).rgb, .02 ), n = textureGrad( tNrm, vec3( uv, float(L) ), dx, dy ).xyz; A.rgb = m * pow( max( A.rgb / m, .02 ), vec3( 1. + .38 * ( 1. - lodF ) ) ); A.rgb *= mix( vec3( 1. ), clamp( d.rgb / m, .35, 1.9 ), k5 * .8 ); g += k5 * .8 * vec2( n.x * 2. - 1., 1. - n.y * 2. ); A.a += k5 * .18 * ( n.z - .5 );
-    if( STN[L] > 0. ){ float id; vec4 t = stone( L, q, qx, qy, id ); t.w *= 1. - lodF; if( t.w > .01 ){ float r1 = fract( id * 7.3 ), r2 = fract( id * 13.7 ); vec3 sc = mix( vec3( dot( m, vec3( .36, .5, .14 ) ) ), m, .88 ) * ( .62 + .75 * r1 * r1 + .3 * r2 ); sc *= mix( vec3( 1.10, 1., .90 ), vec3( .97, 1., 1.03 ), r2 ) * mix( vec3( 1. ), clamp( d.rgb / m, .5, 1.6 ), .55 ) * ( .72 + .45 * t.z ); A.rgb = mix( A.rgb, sc, t.w ); g = mix( g, t.xy * 1.35, t.w ); A.a = mix( A.a, .55 + .45 * t.z, t.w ); } } }
-#endif
 }
+
+#if TERRAIN_TIER > 2
+// what only shows up close, added once, to the layer that wins: contrast, a finer copy of the scan, and gravel
+void fineGrain( int L, vec2 q, vec2 qx, vec2 qy, float k, bool top, inout vec3 C, inout vec2 g, inout float H ){
+  bool rockL = L == 5 || L == 6 || L == 10; float s0 = 1. / TILEM[L], f5 = s0 * ( rockL ? 5.3 : 4.1 ), k5 = k * ( rockL ? .85 : .45 ); vec2 uv = q * f5 + .37, dx = qx * f5, dy = qy * f5; vec4 d = textureGrad( tAlb, vec3( uv, float(L) ), dx, dy ); vec3 m = max( textureLod( tAlb, vec3( uv, float(L) ), 8. ).rgb, .02 ), n = textureGrad( tNrm, vec3( uv, float(L) ), dx, dy ).xyz;
+  C = m * pow( max( C / m, .02 ), vec3( 1. + .38 * k ) ); C *= mix( vec3( 1. ), clamp( d.rgb / m, .35, 1.9 ), k5 * .8 ); g += k5 * .8 * vec2( n.x * 2. - 1., 1. - n.y * 2. ); H += k5 * .18 * ( n.z - .5 );
+  if( top ){ float id; vec4 t = stone( L, q, qx, qy, id ); t.w *= k; float r1 = fract( id * 7.3 ), r2 = fract( id * 13.7 ); vec3 sc = mix( vec3( dot( m, vec3( .36, .5, .14 ) ) ), m, .88 ) * ( .62 + .75 * r1 * r1 + .3 * r2 ); sc *= mix( vec3( 1.10, 1., .90 ), vec3( .97, 1., 1.03 ), r2 ) * mix( vec3( 1. ), clamp( d.rgb / m, .5, 1.6 ), .55 ) * ( .72 + .45 * t.z ); C = mix( C, sc, t.w ); g = mix( g, t.xy * 1.35, t.w ); H = mix( H, .55 + .45 * t.z, t.w ); } }
+#endif
 
 vec3 strataTint( float y, vec2 p, vec3 c ){       // sedimentary banding: thick beds + thin laminae, slightly dipping
   float yy = y + 1.4 * ( nzA.r - .5 ) + p.x * .012 + p.y * .006, a = texture( tNoise, vec2( yy * .0068, .31 ) ).g, b = texture( tNoise, vec2( yy * .043, .77 ) ).r, d = texture( tNoise, vec2( yy * .21, .13 ) ).g;
@@ -112,19 +115,21 @@ void terrainSurface( out vec3 col ){
   float lod = max( 0., log2( max( dist, 1. ) / 17. ) / 2.15 ); lodI = floor( lod ); lodF = smoothstep( .55, 1., lod - lodI );
   highp vec2 qt = P.zx; vec2 qx = dFdx( qt ), qy = dFdy( qt ); float yx = dFdx( P.y ), yy = dFdy( P.y ), kT = nzA.g * 9.;
   float sideW = smoothstep( .62, 1.0, steep * .5 + sm * .5 ); vec2 an = abs( sl ); float xw = smoothstep( .42, .58, an.x / ( an.x + an.y + 1e-4 ) );
-  vec4 A[3]; vec3 G[3];
+  vec4 A[3]; vec3 G[3]; vec2 qp = qt;
 #if TERRAIN_TIER > 2
   gDen = clamp( .30 + 1.5 * ( nzC.r - .42 ) + 1.1 * ( nzA.g - .45 ), .10, 1. ); gMicro = 1.; vec3 Nm = normalize( vec3( -sl.x, 1., -sl.y ) ), Vw = normalize( cameraPosition - P ); float Vn = max( dot( Vw, Nm ), .16 ), Ln = dot( uSunDir, Nm ), pf = uPL.x > 2.5 ? 1. - smoothstep( 15., 27., dist ) : 0.; vec2 Vt = ( Vw - Nm * dot( Vw, Nm ) ).zx / Vn, Lt = ( uSunDir - Nm * Ln ).zx / max( Ln, .10 );
+  if( pf > .01 && ( sideW < .6 || !( i0 == 5 || i0 == 6 || i0 == 10 ) ) ){ float hs = DEEP[i0] * pf, h = 1., ph = 1., t1 = 0., t0 = 0.; int N = int( mix( 16., 7., Vn ) ); float st = 1. / float(N);
+    for( int i = 0; i <= N; i++ ){ h = 1. - float(i) * st; t1 = relief( i0, qt + Vt * ( h - .62 ) * hs, kT, qx, qy ); if( t1 >= h ) break; ph = h; t0 = t1; }
+    float a0 = ph - t0, a1 = t1 - h; h = mix( ph, h, clamp( a0 / max( a0 + a1, 1e-4 ), 0., 1. ) ); qp = qt + Vt * ( h - .62 ) * hs;
+    float o = 0.; int M = Ln > .03 ? 6 : 0; for( int i = 1; i <= M; i++ ){ float f = float(i) / 6.; f *= f; float hh = h + ( 1.02 - h ) * f; o = max( o, ( relief( i0, qp + Lt * ( hh - h ) * hs, kT, qx, qy ) - hh ) * ( 1. - f * .6 ) ); }
+    gMicro = mix( 1., 1. - .85 * smoothstep( .01, .11, o ), pf * smoothstep( .1, .5, v0 ) ); }
 #endif
   for( int n = 0; n < 3; n++ ){ A[n] = vec4( .5 ); G[n] = vec3( 0. ); if( ww[n] < .015 ) continue; int L = id[n]; bool rock = L == 5 || L == 6 || L == 10; float sw = rock ? sideW : 0.; vec4 a = vec4( 0. ), t; vec3 g3 = vec3( 0. ); vec2 g;
-    vec2 qp = qt;
-#if TERRAIN_TIER > 2
-    if( pf > .01 && sw < .6 && n < 2 && ww[n] > .16 ){ float hs = DEEP[L] * pf, N = floor( mix( 16., 7., Vn ) ), h = 1., ph = 1., t1 = 0., t0 = 0.; for( float i = 0.; i <= N; i++ ){ h = 1. - i / N; t1 = relief( L, qt + Vt * ( h - .62 ) * hs, kT, qx, qy ); if( t1 >= h ) break; ph = h; t0 = t1; }
-      float a0 = ph - t0, a1 = t1 - h; h = mix( ph, h, clamp( a0 / max( a0 + a1, 1e-4 ), 0., 1. ) ); qp = qt + Vt * ( h - .62 ) * hs;
-      if( Ln > .03 ){ float o = 0.; for( int i = 1; i < 7; i++ ){ float f = float(i) / 6.; f *= f; float hh = h + ( 1.02 - h ) * f; o = max( o, ( relief( L, qp + Lt * ( hh - h ) * hs, kT, qx, qy ) - hh ) * ( 1. - f * .6 ) ); } gMicro = min( gMicro, mix( 1., 1. - .85 * smoothstep( .01, .11, o ), pf * smoothstep( .1, .5, ww[n] ) ) ); } }
-#endif
     if( sw < .98 ){ planar( L, qp, qx, qy, kT, L == 8 ? 0. : 1., t, g ); a += ( 1. - sw ) * t; g3 += ( 1. - sw ) * vec3( g.y, 0., g.x ); }
     if( sw > .02 ){ if( xw > .02 ){ planar( L, vec2( P.z, -P.y ), vec2( qx.x, -yx ), vec2( qy.x, -yy ), kT, 0., t, g ); a += sw * xw * t; g3 += sw * xw * vec3( 0., -g.y, g.x ); } if( xw < .98 ){ planar( L, vec2( P.x, -P.y ), vec2( qx.y, -yx ), vec2( qy.y, -yy ), kT, 0., t, g ); a += sw * ( 1. - xw ) * t; g3 += sw * ( 1. - xw ) * vec3( g.x, -g.y, 0. ); } }
+#if TERRAIN_TIER > 2
+    if( n == 0 && lodI < .5 && lodF < .98 ){ bool side = sw > .5, px = side && xw > .5; vec2 g1 = side ? px ? vec2( g3.z, -g3.y ) : vec2( g3.x, -g3.y ) : vec2( g3.z, g3.x ); fineGrain( L, side ? px ? vec2( P.z, -P.y ) : vec2( P.x, -P.y ) : qp, side ? px ? vec2( qx.x, -yx ) : vec2( qx.y, -yx ) : qx, side ? px ? vec2( qy.x, -yy ) : vec2( qy.y, -yy ) : qy, 1. - lodF, !side, a.rgb, g1, a.a ); g3 = side ? px ? vec3( 0., -g1.y, g1.x ) : vec3( g1.x, -g1.y, 0. ) : vec3( g1.y, 0., g1.x ); }
+#endif
     if( L == 6 ){ a.rgb = strataTint( P.y, P.xz, a.rgb ); if( sw > 0. ){ float st = texture( tNoise, vec2( ( xw > .5 ? P.z : P.x ) * .045, P.y * .0035 ) ).r; a.rgb *= 1. - .42 * sw * smoothstep( .54, .72, st ); } }         // desert varnish streaks
     a.rgb *= TONE[L]; a.rgb = mix( vec3( dot( a.rgb, vec3( .3, .59, .11 ) ) ), a.rgb, SAT[L] * ( 1. - .16 * smoothstep( 60., 500., dist ) ) ); if( L == 5 ) a.rgb *= .84 + .3 * texture( tNoise, vec2( P.y * .02 + nzA.r * .1, .5 ) ).g;
     A[n] = a; G[n] = g3; }
@@ -185,13 +190,15 @@ export function patchFragment(src, pars) {
     .replace('#include <aomap_fragment>', `{ vec3 al = material.diffuseColor, k1 = 2.0404 * al - .3324, k2 = -4.7951 * al + .6417, k3 = 2.7552 * al + .6903, ao3 = max( vec3( gAO ), ( ( gAO * k1 + k2 ) * gAO + k3 ) * gAO ); reflectedLight.indirectDiffuse *= ao3; reflectedLight.indirectSpecular *= gAO; reflectedLight.directDiffuse *= mix( 1., gAO, .35 ); reflectedLight.directSpecular += gGlint * gSun * reflectedLight.directDiffuse; }`);
 }
 
+// the pixel this fragment lands on, worked out from its view position (see DRPX in pc-look.js)
+const PIXEL = '#define DRPX ( floor( ( .5 - .5 * vViewPosition.xy * uPJ.xy / vViewPosition.z ) * vec2( textureSize( tPrev, 0 ) ) ) + .5 )\n';
 export function terrainMaterial(ctx, tex, U) {
   const pc = ctx.q.pc > 1, tier = pc ? 3 : { low: 0, medium: 1 }[ctx.q.name] ?? 2, m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 }); m.name = 'terrain';
   m.defines = { ...m.defines, TERRAIN_TIER: tier };
   m.onBeforeCompile = s => {
     for (const k in tex) s.uniforms[k] = { value: tex[k] }; Object.assign(s.uniforms, U, { uWet: ctx.uniforms.uWet, uTime: ctx.uniforms.uTime, uSunDir: ctx.uniforms.uSunDir });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + VERT_PARS).replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3( 0., 1., 0. );').replace('#include <begin_vertex>', VERT_MAIN);
-    s.fragmentShader = patchFragment(s.fragmentShader, (pc ? SSR : '') + FRAG_PARS);
+    s.fragmentShader = patchFragment(s.fragmentShader, (pc ? PIXEL + SSR : '') + FRAG_PARS);
     // wet ruts, puddles and lake ice mirror whatever stood behind them in the last frame
     if (pc) { ssrUniforms(s); s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', `{ float mir = smoothstep( .34, .12, gRough ); if( mir > .02 ){ vec3 V = normalize( cameraPosition - vP ), N = gN; N.y = max( N.y, .05 ); vec3 R = reflect( -V, N ); R.y = max( R.y, .015 ); vec4 q = drSSR( vP + N * .03, R, .12, 160. ); outgoingLight += ( q.rgb * drFr( dot( V, N ) ) * gAO - reflectedLight.indirectSpecular ) * q.a * mir; } }\n#include <opaque_fragment>`); }
     m.userData.shader = s;

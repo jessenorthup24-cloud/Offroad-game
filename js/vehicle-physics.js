@@ -109,6 +109,9 @@ export const TUNE = {
   slipMax: 0,                 // m/s of wheelspin the rider allows before he rolls the throttle off (0 = never)
   caster: 0, yawHelp: 0,      // share of a slide the front wheel steers into by itself, and 1/s of yaw he holds with his body
   airTrim: 0,                 // 1/s^2, how hard the rider trims the pitch in the air. Throttle lifts the nose, brake drops it
+  // motocross handling (0 = off): popV m/s a full preload adds at the lip, float share of gravity missing in the air, cushion m/s of landing speed the springs get to see at most,
+  // carve share of g with which a slide is caught, whip rad the tail can be kicked out in the air, level 1/s^2 how firmly the rider keeps the chassis level over bumps, cone extra compression damping in the last half of the stroke
+  popV: 0, carve: 0, float: 0, cushion: 0, whip: 0, level: 0, cone: 0, leanRate: 3.6, airReach: .38,
   crashStop: 0,               // m/s lost within a tenth of a second that throws a bike down (0 = off)
   crash: 7.5,                 // m/s into something solid that throws a bike down
   diffR: .175,                // m, radius of the differential housings
@@ -434,7 +437,7 @@ export function createVehicle(ground, spec = TRUCK) {
       for (let s = -1; s < 2; s += 2) {
         let x = heave[a] + s * b * sp, v = hv[a] + s * b * cp * pv[a]; if (pair >= 0) { const xo = heave[pair] + s * b * Math.sin(phi[pair]), vo = hv[pair] + s * b * pv[pair]; x = (x + xo) / 2 + tune.bogieStiff * (x - xo) / 2; v = (v + vo) / 2 + .35 * (v - vo) / 2; } // the walking beam: one wheel's rise is the other's fall
         const bad = wk.shock[a * 2 + (s > 0 ? 1 : 0)], c = (v > 0 ? cB : cR) * dr * (bad ? .14 : 1), av = Math.abs(v); let f = F0[a] * (bad ? .80 : 1) + kS * kr * x + kS3 * x * x * x * (x > 0 ? 1 : .35); if (f < 0) f = 0; // coil may come loose at full droop
-        f += (av < kn ? c * v : Math.sign(v) * c * (kn + (av - kn) * .5)) + fr * clamp(v / .02, -1, 1); F += f; T += s * b * f;
+        f += (av < kn ? c * v : Math.sign(v) * c * (kn + (av - kn) * .5)) * (tune.cone && v > 0 ? 1 + tune.cone * smooth(.25, 1, x / bump) : 1) + fr * clamp(v / .02, -1, 1); F += f; T += s * b * f;
         const t = heave[a] + s * HT * sp, tv = hv[a] + s * HT * cp * pv[a], o = t - (bump + ex - .055), u = -t - (droop + ex - .015); let g = 0;
         if (o > 0) { g = tune.stopK * o + tune.stopK2 * o * o + (tv > 0 ? 7000 : 1500) * kU * tv; if (g < 0) g = 0; } else if (u > 0) { g = (-3e5 * u + 2500 * tv) * kU; if (g > 0) g = 0; }
         if (g > 0 && wk.mode === 1) wk.stop(a * 2 + (s > 0 ? 1 : 0), g, DT); stopF[a * 2 + (s > 0 ? 1 : 0)] = g; F += g; T += s * HT * g;
@@ -498,7 +501,7 @@ export function createVehicle(ground, spec = TRUCK) {
   function body() {
     bellyN = restN = 0; const side = m4 < .5;
     for (let k = 0; k < nPt; k++) {
-      if (cHit[k] > 0) cHit[k] -= DT; const wall = k >= nWall, g0 = gD[k * 2], stone = g0 < .35, near = !wall && cSkip[k] === 0, cap = k >= nCap, belly = k >= nBody - 2 && !cap; if (near || stone || close.length && !wall) pointPos(k); else continue;
+      if (k < 4 && bike && tune.popV && down <= 0 && m4 > .5) continue; /* pegs and bar ends clear the ground in a hard lean, he picks his foot up */ if (cHit[k] > 0) cHit[k] -= DT; const wall = k >= nWall, g0 = gD[k * 2], stone = g0 < .35, near = !wall && cSkip[k] === 0, cap = k >= nCap, belly = k >= nBody - 2 && !cap; if (near || stone || close.length && !wall) pointPos(k); else continue;
       if (near && (!cap || side)) {
         const g = -((P0 - cX[k]) * cNx[k] + (P2 - cZ[k]) * cNz[k]) / cNy[k], ps = (cH[k] + g - P1) * cNy[k] + Pr;
         if (ps > 0) {
@@ -576,18 +579,38 @@ export function createVehicle(ground, spec = TRUCK) {
     if (bike) {
       const roll = Math.asin(clamp(m1, -1, 1)), hs = Math.hypot(vx, vz); let want = 0; vRef = down > 0 || lift > 0 ? hs : vRef + (hs - vRef) * Math.min(1, DT * 10); if (tune.crashStop && vRef - hs > tune.crashStop) fall();
       if (down <= 0) {
-        gLat += (v * wy / G - gLat) * Math.min(1, DT * 7); const k = Math.tan(steer - cast) / WB * v * v / G, g = gLat, mu = Math.max(.12, tune.gripAll * gripMul * .9 * Math.min(PMu[NM * 4 + 3] || .7, 1.1)), lim = Math.min(tune.leanMax, Math.atan(mu * 1.1)); want = airR > .05 ? leanT * .6 : clamp(-Math.atan(.75 * k - .25 * g), -lim, lim);
-        const rate = clamp((want - leanT) * 9, -3.6, 3.6); leanT += rate * DT; const w = tune.balance * (airR > .05 ? .6 : 1), A = lift > 0 ? 1 - lift * .75 : 1, hh = Math.max(.3, cy - restY + R0), J = Iz + (airR > .05 ? 0 : M * hh * hh); ltz -= A * J * (w * w * clamp(roll - leanT, -.5, .5) + 1.8 * w * (Wz - rate * (1 - lift))); if (lift > 0) lift = Math.max(0, lift - DT / 1.1);
-        if (Math.abs(roll) > 1.12 && lift <= 0) fall();
+        gLat += (v * wy / G - gLat) * Math.min(1, DT * 7); const k = Math.tan(steer - cast) / WB * v * v / G, g = gLat, mu = Math.max(.12, tune.gripAll * gripMul * .9 * Math.min(PMu[NM * 4 + 3] || .7, 1.1)), lim = Math.min(tune.leanMax, Math.atan(mu * 1.1)); want = airR > .05 ? (tune.whip ? wh * .62 : leanT * .6) : clamp(-Math.atan(.75 * k - .25 * g), -lim, lim);
+        const rate = clamp((want - leanT) * 9, -tune.leanRate, tune.leanRate); leanT += rate * DT; const w = tune.balance * (airR > .05 ? .6 : 1), A = lift > 0 ? 1 - lift * .75 : 1, hh = Math.max(.3, cy - restY + R0), J = Iz + (tune.popV ? M * hh * hh * sat((Fz[0] + Fz[1] + Fz[2] + Fz[3]) / (M * G * .8)) : airR > .05 ? 0 : M * hh * hh); ltz -= A * J * (w * w * clamp(roll - leanT, -.5, .5) + 1.8 * w * (Wz - rate * (1 - lift))); if (lift > 0) lift = Math.max(0, lift - DT / 1.1);
+        offT = tune.popV && m4 < .4 && (fr || re || sp < 2) ? offT + DT : 0; if (Math.abs(roll) > 1.12 && lift <= 0 || offT > .5) fall();
       } else if (sp < 1.4 && (downT += DT) > (Math.max(input.throttle, input.brake) > .1 ? .7 : 1.8)) { down = 0; lift = 1; leanT = roll; hold = 1; if (m4 < .55) stand = 1; }
     }
+    if (tune.popV) moto(v, fr, re);
     // pitch: angle over the ground between the two wheels
     const nose = Math.asin(clamp(-m7, -1, 1)), gnd = Math.atan2(hC[0] + hC[1] - hC[2] - hC[3], 2 * WB), over = nose - gnd;
-    if (airR > .06) { cutT = cutB = 1; if (tune.airTrim && down <= 0) { const path = Math.atan2(vy, Math.max(3, Math.abs(v))), aim = clamp(path * .75, -.6, .5) + .38 * ((input.throttle || 0) - (input.brake || 0)); ltx += Ix * (tune.airTrim * clamp(aim - nose, -.6, .6) - 1.7 * Math.sqrt(tune.airTrim) * Wx); lty -= Iy * 1.5 * (m3 * wx + m4 * wy + m5 * wz); if (!bike) ltz -= Iz * (tune.airTrim * .7 * clamp(Math.asin(clamp(m1, -1, 1)), -.6, .6) + 1.4 * Math.sqrt(tune.airTrim) * Wz); } }
-    else if (tune.airTrim) { const up = over + Wx * .22, k = tune.wheelie, b = tune.stoppie; cutT = !fr ? clamp(1 - (up - k) * 6, 0, 1) : 1; cutB = !re ? clamp(1 - (-up - b) * 6, 0, 1) : 1;
+    if (airR > .06) { cutT = cutB = 1; if (tune.airTrim && down <= 0) { const path = Math.atan2(vy, Math.max(3, Math.abs(v))), aim = lerp(clamp(path * .75, -.6, .5) + tune.airReach * ((input.throttle || 0) - (input.brake || 0)), landA, landW); ltx += Ix * (tune.airTrim * clamp(aim - nose, -.6, .6) - 1.7 * Math.sqrt(tune.airTrim) * Wx); if (tune.whip) { const side = Math.atan2(vx * m0 + vy * m1 + vz * m2, Math.max(4, Math.abs(v))), Wy = m3 * wx + m4 * wy + m5 * wz; lty += Iy * (26 * clamp(-side - wh * tune.whip, -1, 1) - 8 * Wy); } else lty -= Iy * 1.5 * (m3 * wx + m4 * wy + m5 * wz); if (!bike) ltz -= Iz * (tune.airTrim * .7 * clamp(Math.asin(clamp(m1, -1, 1)), -.6, .6) + 1.4 * Math.sqrt(tune.airTrim) * Wz); } }
+    else if (tune.airTrim) { if (tune.level && down <= 0) { slopeS += (gnd - slopeS) * Math.min(1, DT * 9); const soft = 1 - .75 * sat(over * 5) * (input.throttle || 0); ltx += Ix * (tune.level * soft * smooth(3, 9, Math.abs(v)) * clamp(slopeS - nose, -.35, .35) - 1.5 * Math.sqrt(tune.level) * soft * smooth(2, 7, Math.abs(v)) * (Wx - m1 * wy)); }
+      const up = over + Wx * .22, k = tune.wheelie, b = tune.stoppie; cutT = !fr ? clamp(1 - (up - k) * 6, 0, 1) : 1; cutB = !re ? clamp(1 - (-up - b) * 6, 0, 1) : 1;
       if (tune.slipMax) { const sl = Math.max(Fz[2] > 1 ? vslip[2] : 0, Fz[3] > 1 ? vslip[3] : 0) - tune.slipMax * (1 + .06 * Math.abs(v)) - 70 * Math.max(zk[2], zk[3]); rollOff += (sat(sl / (1.5 + tune.slipMax)) - rollOff) * Math.min(1, DT * 14); cutT *= 1 - .92 * rollOff; }
-      if (tune.yawHelp && down <= 0 && fr | re) { const Wy = m3 * wx + m4 * wy + m5 * wz, w0 = -v * Math.tan(steer - cast) / WB, k = tune.yawHelp * (bike ? smooth(.1, 1.5, Math.abs(v)) : smooth(1, 5, Math.abs(v))) * (hC && PMu[NM * 4 + 3] < .35 ? .5 : 1); lty -= Iy * k * clamp(Wy - w0, -2.5, 2.5); } if (!fr && up > k) ltx -= Ix * 22 * Math.min(1, up - k) + Ix * 3 * Math.max(0, Wx); if (!re && -up > b) ltx += Ix * 30 * Math.min(1, -up - b) + Ix * 3 * Math.max(0, -Wx); }
+      if (tune.yawHelp && down <= 0 && fr | re) { const Wy = m3 * wx + m4 * wy + m5 * wz, w0 = -v * Math.tan(steer - cast) / WB, v0_ = Math.abs(v), k = tune.yawHelp * (bike ? smooth(.1, 1.5, Math.abs(v)) : smooth(1, 5, Math.abs(v))) * (hC && PMu[NM * 4 + 3] < .35 ? .5 : 1); lty -= Iy * k * clamp(Wy - (tune.popV ? w0 * m4 * (1 + .22 * (input.throttle || 0) * Math.abs(input.steer || 0) * smooth(5, 12, v0_)) : w0), -2.5, 2.5); } if (!fr && up > k) ltx -= Ix * 22 * Math.min(1, up - k) + Ix * 3 * Math.max(0, Wx); if (!re && -up > b) ltx += Ix * 30 * Math.min(1, -up - b) + Ix * 3 * Math.max(0, -Wx); }
   }
+  // Motocross: hold to load the springs, let go at the lip to be thrown off it. In the air he hangs a little longer, steers the tail out and lines the wheels up with the landing.
+  function moto(v, fr, re) {
+    const g = fr || re, holdP = !!input.preload && down <= 0; if (g) { airC = 0; slopeS ||= 0; } else airC += DT;
+    if (holdP && g && pop <= 0) { pl = Math.min(1, pl + DT / .32); lfy -= M * G * .85 * pl; } else if (pl > 0) { if (pl > .15 && airC < .16) { pop = .09; popF = M * tune.popV * pl / .09; } pl = 0; }
+    if (pop > 0) { pop -= DT; const k = popF; fx += m3 * k * .35; fy += (.35 * m4 + .65) * k; fz += m5 * k * .35; }
+    if (airR <= .06) { landW = 0; wh = 0; landT = 9; airN = 0;
+      if (tune.carve && g && down <= 0 && v > 3) { // the tyres carve instead of scrubbing: part of a slide is turned back into forward speed, and the tail never comes all the way round
+        const vl = vx * m0 + vy * m1 + vz * m2, k = tune.carve * smooth(3, 8, v) * (input.handbrake ? .3 : 1), f = clamp(-vl * 5, -k * G, k * G) * M, push = Math.min(Math.abs(f * vl) / v, .5 * M * G); fx += m0 * f - m6 * push; fz += m2 * f - m8 * push; const b = Math.atan2(vl, v), ex = b - clamp(b, -.45, .45); if (ex) lty -= Iy * (70 * ex + 5 * (m3 * wx + m4 * wy + m5 * wz) * sat(Math.abs(ex) * 6)); }
+      return; }
+    if (airN++ % 12 === 0) { // where and when he comes down, and how that ground is tilted along his path
+      const hs = Math.hypot(vx, vz), gy = G * (1 - tune.float), h0 = py - (cy - restY + R0); let t = .02; for (let i = 0; i < 24; i++) { terr.sample(px + vx * t, pz + vz * t, S2); if (h0 + vy * t - .5 * gy * t * t <= S2.h) break; t += t < .5 ? .05 : .12; } landT = t;
+      const nx = -m6, nz = -m8, n = Math.hypot(nx, nz) || 1, X = px + vx * t, Z = pz + vz * t, l = WB * .6; terr.sample(X + nx / n * l, Z + nz / n * l, S2); const a = S2.h; terr.sample(X - nx / n * l, Z - nz / n * l, S2); landA = clamp(Math.atan2(a - S2.h, 2 * l), -.75, .6); vn = -vy + hs * Math.tan(landA) * (v < 0 ? -1 : 1); }
+    else landT -= DT;
+    landW = 1 - smooth(.18, .62, landT); wh += (clamp(-(input.steer || 0), -1, 1) * (1 - landW) * smooth(.06, .3, airR) - wh) * Math.min(1, DT * 7);
+    fy += M * G * tune.float * (vy < 2 ? 1 : .5);
+    if (tune.cushion && landT < .30 && down <= 0) { const ex = vn + G * landT - tune.cushion; if (ex > 0) fy += M * Math.min(90, ex / Math.max(.05, landT)); }
+  }
+  let offT = 0, pl = 0, pop = 0, popF = 0, airC = 9, airN = 0, landT = 9, landA = 0, landW = 0, vn = 0, wh = 0, slopeS = 0;
   let airR = 0, stand = 0, rollOff = 0, cast = 0, gLat = 0, vRef = 0;
   // the front wheel trails its steering axis, so it turns into a slide on its own
   function castor() { const l = speedLong(), y = vx * m0 + vy * m1 + vz * m2; cast += ((l > 2 ? clamp(Math.atan2(y, l), -.6, .6) * tune.caster * smooth(2, 5, l) : 0) - cast) * Math.min(1, DT * 30); return cast; }
@@ -703,7 +726,7 @@ export function createVehicle(ground, spec = TRUCK) {
       w.contact = Fz[i] > 50; if (w.contact) { contacts++; w.cx = ctX[i]; w.cy = ctY[i]; w.cz = ctZ[i]; } else { w.cx = HX[i] - UX[i] * R0; w.cy = HY[i] - UY[i] * R0; w.cz = HZ[i] - UZ[i] * R0; }
       w.load = Fz[i]; w.slip = w.contact ? vslip[i] : 0; w.slipLat = w.contact ? vlat[i] : 0; w.sink = zk[i]; w.surf = wSurf[i]; w.squash = squash[i]; w.inWater = wWater[i] > HY[i] - R0 + .04; w.wet = Math.max(sat(wWet[i]), w.inWater ? 1 : 0);
     }
-    for (let a = 0; a < NA; a++) s.axleRoll[a] = phi[a]; s.steer = steer; s.throttle = thr; s.brake = brk; s.handbrake = !!input.handbrake; s.rpm = we * RPM; s.load = sat(eload); s.boost = boost; s.gear = gear; s.gearMode = gmode; s.range = range; s.awd = tune.fullTime ? cLock : awd; s.lockF = lockF && !bike; s.lockR = lockR && !spool; s.down = down > 0; s.lifting = lift; s.lean = leanT; s.airT = airR; s.engineOn = engineOn; s.fuel = fuel; s.damage = damage; s.air = wk.air; s.wk = wk; s.temp = temp; s.waterDepth = waterDepth; s.pressure = pressure; s.held = hold > .5; s.cargo = cargo; s.belly = bellyN;
+    for (let a = 0; a < NA; a++) s.axleRoll[a] = phi[a]; s.steer = steer; s.throttle = thr; s.brake = brk; s.handbrake = !!input.handbrake; s.rpm = we * RPM; s.load = sat(eload); s.boost = boost; s.gear = gear; s.gearMode = gmode; s.range = range; s.awd = tune.fullTime ? cLock : awd; s.lockF = lockF && !bike; s.lockR = lockR && !spool; s.down = down > 0; s.lifting = lift; s.preload = pl; s.whip = wh; s.pop = pop > 0; s.lean = leanT; s.airT = airR; s.engineOn = engineOn; s.fuel = fuel; s.damage = damage; s.air = wk.air; s.wk = wk; s.temp = temp; s.waterDepth = waterDepth; s.pressure = pressure; s.held = hold > .5; s.cargo = cargo; s.belly = bellyN;
     const n = s.winch; n.active = winch.active; n.reeling = Math.abs(winch.reel) > .01 ? Math.sign(winch.reel) : 0; n.tension = winch.T; n.length = winch.len; n.anchor.set(winch.ax, winch.ay, winch.az); airborneN = contacts ? 0 : airborneN + 1; s.airborne = airborneN > 2 && bellyN === 0; s.upright = m4;
   }
   // line the trailer up straight behind the truck, coupler on the ball
