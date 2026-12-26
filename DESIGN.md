@@ -43,3 +43,9 @@ Exactly one shadow-casting DirectionalLight, owned by environment.js, following 
 - Performance: no per-frame allocation in hot paths; whole-frame budget on `high` is < 350 draw calls and < 1.6 M triangles including shadows; `low` < 180 calls and < 500 k. Aim shaders at an Adreno 750 / Mali-G57: precision highp only where needed, max 16 samplers per material (three uses shadow map + env map = 2-3 of them).
 - Write readable, commented, unminified code. Never use `git`. Don't start other agents.
 - Finish with a short report: API deviations, tuning knobs, known weaknesses, measured numbers. Be honest about what you did not verify.
+
+## Desktop look (q.pc: 2 = ultra, 3 = extreme)
+- `js/pc-look.js`: last-frame history + `drSSR()` (used by water, wet ground, paint, glass), distance-softened sun shadows (`installSoftSun`, patches three's PCF-soft chunk; level travels in the light's shadowRadius).
+- `js/postfx-pc.js`: replaces postfx.js. Half-size pass packs ambient occlusion, sun contact shadow, lit air and distance in one target; 4x4 noise + 4x4 blur. `post.level` 0..3 turns effects down at run time without recompiling.
+- Ground (`TERRAIN_TIER 3`): relief mapping with self-shadow, finer second scan, pressed-in gravel (`assets/ground/stones.webp`, layer 12 of the normal array, made by tools/bake_stones.py). Keep fragment samplers at 16 or fewer (15 in use).
+- `App._tunePC` picks the level and render size at load, `_scalePC` lowers them if the frame rate drops. Phones and tablets load none of this.

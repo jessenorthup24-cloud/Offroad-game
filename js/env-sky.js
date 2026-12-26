@@ -17,7 +17,7 @@ export function skyRadiance(el,az,sl,o){ const N=18,r0=RG+300,mu=Math.sin(el),d=
     for(let c=0;c<3;c++){ const T=Math.exp(-(BR[c]*oR+BMX*oM+BO[c]*oO)); o[c]+=T*ds*(_t[c]*(BR[c]*eR*pR+BM*eM*pM)+ms*[.62,.80,1.12][c]*pMS*(.32+.68*_t[c])*(BR[c]*eR+BM*eM)); } }
   for(let c=0;c<3;c++)o[c]*=E0[c]; return o; }
 
-const AMB=1.9;                                                  // artistic lift of all sky light, applied to vegetation ambient and scene.environment alike
+let AMB=1.9;                                                  // artistic lift of all sky light, applied to vegetation ambient and scene.environment alike
 const NAZ=64,NEL=48;                                            // sky-view table: u = azimuth from light 0..pi, v = sqrt(elevation)
 const DOME_VS=/* glsl */`varying vec3 vD; void main(){ vD=(modelMatrix*vec4(position,0.)).xyz; vec4 p=projectionMatrix*vec4(mat3(viewMatrix)*vD,1.); gl_Position=p.xyww; }`;
 const DOME_FS=/* glsl */`precision highp float; precision highp sampler3D; varying vec3 vD;
@@ -70,7 +70,7 @@ export const WEATHER={ // cover, density, sun visibility, fog density /m, ground
   fog:     {cov:.9,den:.8, soft:1, sun:.22, haze:.0032, low:.014,  cir:0,  wind:1.2,rain:0,snow:0,dust:0},
 };
 
-export function createSky(ctx,state){ const { renderer,scene,q,uniforms:U }=ctx; const hi=q.name==='high'||q.name==='ultra', CS=hi?1024:q.name==='medium'?768:512, TILES=8;
+export function createSky(ctx,state){ const { renderer,scene,q,uniforms:U }=ctx; if(q.pc>1)AMB=1.5; const hi=q.name==='high'||q.name==='ultra', CS=hi?1024:q.name==='medium'?768:512, TILES=8;
   const quad=new THREE.Mesh(new THREE.PlaneGeometry(2,2)); quad.frustumCulled=false; const qs=new THREE.Scene(); qs.add(quad); const qc=new THREE.Camera(); const mat=(fs,u)=>new THREE.ShaderMaterial({vertexShader:QUAD_VS,fragmentShader:fs,uniforms:u,depthTest:false,depthWrite:false,toneMapped:false});
   const pass=(m,rt,layer=0)=>{ const o=renderer.getRenderTarget(),sh=renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate=false; quad.material=m; renderer.setRenderTarget(rt,layer); renderer.render(qs,qc); renderer.setRenderTarget(o); renderer.shadowMap.autoUpdate=sh; };
   // cloud noise volume

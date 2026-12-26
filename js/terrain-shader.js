@@ -1,10 +1,10 @@
 // Terrain surface shader: MeshStandardMaterial patched with clipmap displacement + a 12-layer, height-blended, distance-rescaled splat.
-import * as THREE from 'three';
+import * as THREE from 'three'; import { SSR, ssrUniforms } from './pc-look.js';
 
-// per-layer look, LAYER order: tile edge (m), roughness, normal strength, porosity (how much rain darkens it), specular scale
+// per-layer look, LAYER order: tile edge (m), roughness, normal strength, porosity (how much rain darkens it), specular scale, relief depth (m, desktop only)
 export const LOOK = [
-  [2.3, .93, 1.15, .75, .55], [2.6, .95, .9, .7, .45], [2.8, .95, 1.1, .85, .5], [3.2, .50, 1.0, .55, .62], [2.4, .88, 1.15, .55, .8], [6.5, .86, 1.3, .5, .8],
-  [8.0, .90, 1.25, .6, .55], [3.2, .95, 1.1, .8, .45], [3.6, .92, .75, .7, .5], [5.5, .72, .55, .1, .75], [3.8, .80, 1.35, .35, .95], [2.7, .94, 1.0, .6, .5],
+  [2.3, .93, 1.15, .75, .55, 0.03], [2.6, .95, .9, .7, .45, 0.028], [2.8, .95, 1.1, .85, .5, 0.02], [3.2, .50, 1.0, .55, .62, 0.024], [2.4, .88, 1.15, .55, .8, 0.04], [6.5, .86, 1.3, .5, .8, 0.08],
+  [8.0, .90, 1.25, .6, .55, 0.07], [3.2, .95, 1.1, .8, .45, 0.02], [3.6, .92, .75, .7, .5, 0.016], [5.5, .72, .55, .1, .75, 0.014], [3.8, .80, 1.35, .35, .95, 0.075], [2.7, .94, 1.0, .6, .5, 0.022],
 ];
 const f = v => { const s = String(+v.toFixed(4)); return s.includes('.') ? s : s + '.'; }, arr = i => `float[12](${LOOK.map(l => f(l[i])).join(',')})`;
 
@@ -45,12 +45,24 @@ const float TILEM[12] = ${arr(0)}; const float ROUGH[12] = ${arr(1)}; const floa
 const vec3 TONE[12] = vec3[12]( vec3(.80,.84,.86), vec3(1.02,.93,.74), vec3(.92,.95,1.), vec3(1.), vec3(.96,.98,1.), vec3(.84,.83,.83), vec3(.88,.98,1.08), vec3(.93,.98,1.04), vec3(1.,.97,.97), vec3(1.), vec3(1.30,1.36,1.42), vec3(1.28,1.34,1.42) );
 const float SAT[12] = float[12]( .62, .86, .74, .8, .8, .8, .84, .84, .9, 1., .30, .30 );
 uniform highp vec3 uTruck; uniform vec3 uTruckF;
+#if TERRAIN_TIER > 2
+const float DEEP[12] = ${arr(5)};               // relief of each scan in metres
+float gMicro, gDen;
+const float STN[12] = float[12]( .10, .22, .80, .22, .95, .30, .32, .80, .0, .0, .50, .85 );   // how stony each ground is
+// loose gravel pressed into the surface (layer 12 of the normal array): normal, height, and a mask that thins out with the local density
+vec4 stone( int L, vec2 q, vec2 dx, vec2 dy, out float id ){ vec4 t = textureGrad( tNrm, vec3( q / 2.2, 12. ), dx / 2.2, dy / 2.2 ); id = ( texelFetch( tNrm, ivec3( ivec2( floor( q / 2.2 * 1024. ) ) & 1023, 12 ), 0 ).a - .36 ) / .58; float m = smoothstep( .015, .06, t.z ) * step( id, gDen * STN[L] ); return vec4( t.x * 2. - 1., 1. - t.y * 2., t.z, m ); }
+// height of one layer exactly as planar() will draw it up close
+float relief( int L, vec2 q, float k, vec2 dx, vec2 dy ){ float s = 1. / TILEM[L]; vec2 uv = q * s; dx *= s * 2.2; dy *= s * 2.2; float l = floor( k ), f = smoothstep( .28, .72, k - l ); vec2 oa = sin( vec2( 3., 7. ) * l ), ob = sin( vec2( 3., 7. ) * ( l + 1. ) ); float h = 0.; if( f < .99 ) h += ( 1. - f ) * textureGrad( tNrm, vec3( uv + oa, float(L) ), dx, dy ).z; if( f > .01 ) h += f * textureGrad( tNrm, vec3( uv + ob, float(L) ), dx, dy ).z; if( STN[L] > 0. ){ float id; vec4 t = stone( L, q, dx / s, dy / s, id ); h = max( h * .62, t.w * ( .30 + .80 * t.z ) ); } return h; }
+#endif
 // sky light that cannot get under the truck: a soft box in the truck's own axes
 float drUnder( highp vec3 P ){ highp vec2 d = P.xz - uTruck.xz; if( dot( d, d ) > 13. ) return 1.; vec2 e = max( abs( vec2( dot( d, uTruckF.xy ), d.x * uTruckF.y - d.y * uTruckF.x ) ) - vec2( 1.25, .50 ), 0. ); return 1. - uTruckF.z * ( 1. - smoothstep( 0., 1.10, length( e ) ) ); }
 float gRough, gAO, gSun, gSpec, gGlint; vec3 gN;
 float lodF, lodI; vec4 nzA;                       // texture-scale level (log distance), its crossfade; low-frequency noise
 
 void tap( int L, vec2 uv, vec2 dx, vec2 dy, inout vec4 A, inout vec2 g, float w, float c, float s ){
+#if TERRAIN_TIER > 2
+  dx *= .72; dy *= .72;                            // sharper scans: this tier renders with room to spare
+#endif
   vec4 a = textureGrad( tAlb, vec3( uv, float(L) ), dx, dy ); vec3 n = textureGrad( tNrm, vec3( uv, float(L) ), dx, dy ).xyz;
   vec2 q = vec2( n.x * 2. - 1., 1. - n.y * 2. ); g += w * vec2( c * q.x + s * q.y, -s * q.x + c * q.y ); A += w * vec4( a.rgb, n.z ); }
 
@@ -63,7 +75,13 @@ void planar( int L, vec2 q, vec2 qx, vec2 qy, float k, float turn, out vec4 A, o
     if( lv < 1.5 ){ float l = floor( k ), f = smoothstep( .28, .72, k - l ); vec2 oa = sin( vec2( 3., 7. ) * l ), ob = sin( vec2( 3., 7. ) * ( l + 1. ) );
       if( f < .99 ) tap( L, uv + oa, dx, dy, A, g, w * ( 1. - f ), c, sn ); if( f > .01 ) tap( L, uv + ob, dx, dy, A, g, w * f, c, sn ); } else
 #endif
-    { vec4 B = vec4( 0. ); vec2 gb = vec2( 0. ); tap( L, uv, dx, dy, B, gb, w, c, sn ); if( L == 8 && lv > .5 ) B = mix( vec4( .50, .335, .175, .5 ) * w, B, lv > 1.5 ? .25 : .5 ); A += B; g += gb * gk; } } }
+    { vec4 B = vec4( 0. ); vec2 gb = vec2( 0. ); tap( L, uv, dx, dy, B, gb, w, c, sn ); if( L == 8 && lv > .5 ) B = mix( vec4( .50, .335, .175, .5 ) * w, B, lv > 1.5 ? .25 : .5 ); A += B; g += gb * gk; } }
+#if TERRAIN_TIER > 2
+  // grain finer than the scan holds: the same scan again, five times smaller, as a modulation around its own mean
+  if( lodI < .5 && lodF < .98 ){ float f5 = rockL ? 5.3 : 4.1, k5 = ( 1. - lodF ) * ( rockL ? .85 : .45 ); vec2 uv = q * s0 * f5 + .37, dx = qx * s0 * f5, dy = qy * s0 * f5; vec4 d = textureGrad( tAlb, vec3( uv, float(L) ), dx, dy ); vec3 m = max( textureLod( tAlb, vec3( uv, float(L) ), 8. ).rgb, .02 ), n = textureGrad( tNrm, vec3( uv, float(L) ), dx, dy ).xyz; A.rgb = m * pow( max( A.rgb / m, .02 ), vec3( 1. + .38 * ( 1. - lodF ) ) ); A.rgb *= mix( vec3( 1. ), clamp( d.rgb / m, .35, 1.9 ), k5 * .8 ); g += k5 * .8 * vec2( n.x * 2. - 1., 1. - n.y * 2. ); A.a += k5 * .18 * ( n.z - .5 );
+    if( STN[L] > 0. ){ float id; vec4 t = stone( L, q, qx, qy, id ); t.w *= 1. - lodF; if( t.w > .01 ){ float r1 = fract( id * 7.3 ), r2 = fract( id * 13.7 ); vec3 sc = mix( vec3( dot( m, vec3( .36, .5, .14 ) ) ), m, .88 ) * ( .62 + .75 * r1 * r1 + .3 * r2 ); sc *= mix( vec3( 1.10, 1., .90 ), vec3( .97, 1., 1.03 ), r2 ) * mix( vec3( 1. ), clamp( d.rgb / m, .5, 1.6 ), .55 ) * ( .72 + .45 * t.z ); A.rgb = mix( A.rgb, sc, t.w ); g = mix( g, t.xy * 1.35, t.w ); A.a = mix( A.a, .55 + .45 * t.z, t.w ); } } }
+#endif
+}
 
 vec3 strataTint( float y, vec2 p, vec3 c ){       // sedimentary banding: thick beds + thin laminae, slightly dipping
   float yy = y + 1.4 * ( nzA.r - .5 ) + p.x * .012 + p.y * .006, a = texture( tNoise, vec2( yy * .0068, .31 ) ).g, b = texture( tNoise, vec2( yy * .043, .77 ) ).r, d = texture( tNoise, vec2( yy * .21, .13 ) ).g;
@@ -95,8 +113,17 @@ void terrainSurface( out vec3 col ){
   highp vec2 qt = P.zx; vec2 qx = dFdx( qt ), qy = dFdy( qt ); float yx = dFdx( P.y ), yy = dFdy( P.y ), kT = nzA.g * 9.;
   float sideW = smoothstep( .62, 1.0, steep * .5 + sm * .5 ); vec2 an = abs( sl ); float xw = smoothstep( .42, .58, an.x / ( an.x + an.y + 1e-4 ) );
   vec4 A[3]; vec3 G[3];
+#if TERRAIN_TIER > 2
+  gDen = clamp( .30 + 1.5 * ( nzC.r - .42 ) + 1.1 * ( nzA.g - .45 ), .10, 1. ); gMicro = 1.; vec3 Nm = normalize( vec3( -sl.x, 1., -sl.y ) ), Vw = normalize( cameraPosition - P ); float Vn = max( dot( Vw, Nm ), .16 ), Ln = dot( uSunDir, Nm ), pf = uPL.x > 2.5 ? 1. - smoothstep( 15., 27., dist ) : 0.; vec2 Vt = ( Vw - Nm * dot( Vw, Nm ) ).zx / Vn, Lt = ( uSunDir - Nm * Ln ).zx / max( Ln, .10 );
+#endif
   for( int n = 0; n < 3; n++ ){ A[n] = vec4( .5 ); G[n] = vec3( 0. ); if( ww[n] < .015 ) continue; int L = id[n]; bool rock = L == 5 || L == 6 || L == 10; float sw = rock ? sideW : 0.; vec4 a = vec4( 0. ), t; vec3 g3 = vec3( 0. ); vec2 g;
-    if( sw < .98 ){ planar( L, qt, qx, qy, kT, L == 8 ? 0. : 1., t, g ); a += ( 1. - sw ) * t; g3 += ( 1. - sw ) * vec3( g.y, 0., g.x ); }
+    vec2 qp = qt;
+#if TERRAIN_TIER > 2
+    if( pf > .01 && sw < .6 && n < 2 && ww[n] > .16 ){ float hs = DEEP[L] * pf, N = floor( mix( 16., 7., Vn ) ), h = 1., ph = 1., t1 = 0., t0 = 0.; for( float i = 0.; i <= N; i++ ){ h = 1. - i / N; t1 = relief( L, qt + Vt * ( h - .62 ) * hs, kT, qx, qy ); if( t1 >= h ) break; ph = h; t0 = t1; }
+      float a0 = ph - t0, a1 = t1 - h; h = mix( ph, h, clamp( a0 / max( a0 + a1, 1e-4 ), 0., 1. ) ); qp = qt + Vt * ( h - .62 ) * hs;
+      if( Ln > .03 ){ float o = 0.; for( int i = 1; i < 7; i++ ){ float f = float(i) / 6.; f *= f; float hh = h + ( 1.02 - h ) * f; o = max( o, ( relief( L, qp + Lt * ( hh - h ) * hs, kT, qx, qy ) - hh ) * ( 1. - f * .6 ) ); } gMicro = min( gMicro, mix( 1., 1. - .85 * smoothstep( .01, .11, o ), pf * smoothstep( .1, .5, ww[n] ) ) ); } }
+#endif
+    if( sw < .98 ){ planar( L, qp, qx, qy, kT, L == 8 ? 0. : 1., t, g ); a += ( 1. - sw ) * t; g3 += ( 1. - sw ) * vec3( g.y, 0., g.x ); }
     if( sw > .02 ){ if( xw > .02 ){ planar( L, vec2( P.z, -P.y ), vec2( qx.x, -yx ), vec2( qy.x, -yy ), kT, 0., t, g ); a += sw * xw * t; g3 += sw * xw * vec3( 0., -g.y, g.x ); } if( xw < .98 ){ planar( L, vec2( P.x, -P.y ), vec2( qx.y, -yx ), vec2( qy.y, -yy ), kT, 0., t, g ); a += sw * ( 1. - xw ) * t; g3 += sw * ( 1. - xw ) * vec3( g.x, -g.y, 0. ); } }
     if( L == 6 ){ a.rgb = strataTint( P.y, P.xz, a.rgb ); if( sw > 0. ){ float st = texture( tNoise, vec2( ( xw > .5 ? P.z : P.x ) * .045, P.y * .0035 ) ).r; a.rgb *= 1. - .42 * sw * smoothstep( .54, .72, st ); } }         // desert varnish streaks
     a.rgb *= TONE[L]; a.rgb = mix( vec3( dot( a.rgb, vec3( .3, .59, .11 ) ) ), a.rgb, SAT[L] * ( 1. - .16 * smoothstep( 60., 500., dist ) ) ); if( L == 5 ) a.rgb *= .84 + .3 * texture( tNoise, vec2( P.y * .02 + nzA.r * .1, .5 ) ).g;
@@ -129,7 +156,7 @@ void terrainSurface( out vec3 col ){
   film = mud * smoothstep( .055, .12, -rut + .05 * ( nzC.g - .5 ) - .04 * mh ) * smoothstep( .3, .6, wet );
   film = max( film, uWet * smoothstep( .62, .78, nzA.g * .55 + ( 1. - mh ) * .25 + press * .3 + mud * .12 ) * smoothstep( .16, .05, steep ) * ( 1. - snow ) * ( 1. - sand * .6 ) );
   col *= mix( 1., .46, wet * poro ); rough = mix( rough, rough * .55, wet * .8 ); spec = mix( spec, 1., wet );
-  g *= 1. - .45 * wet * mud;
+  g *= 1. - ( TERRAIN_TIER > 2 ? .78 : .45 ) * wet * mud;
   // ---- lake ice: dark glass with pressure cracks under wind-blown snow
   float ice = aux.b * ( 1. - outer ); if( ice > .02 ){ vec4 c1 = texture( tNoise, P.xz * .024 + .5 ), c2 = texture( tNoise, P.zx * .083 ); float drift = smoothstep( .47, .60, nzA.r * .6 + nzC.r * .25 + nzB.g * .2 - churn * .2 ), crack = smoothstep( .93, .985, c1.b ) * ( .35 + .65 * c2.g ) + .5 * smoothstep( .93, .985, c2.b ) * smoothstep( .5, .62, c1.g ), cloud = smoothstep( .35, .7, c2.r ); vec3 ic = mix( vec3( .022, .042, .050 ), vec3( .15, .19, .205 ), cloud * .55 ) + crack * vec3( .34, .38, .40 ); float k = smoothstep( .3, .7, ice ) * ( 1. - drift ); col = mix( col, ic, k ); rough = mix( rough, .10 + .35 * crack + .12 * cloud, k ); spec = mix( spec, 1., k ); g *= 1. - k * .96; snow *= 1. - k; sl *= 1. - k * .9; }
   // ---- normal, occlusion
@@ -138,6 +165,9 @@ void terrainSurface( out vec3 col ){
   gAO = .30 + .70 * gAO; gAO *= mix( 1., .70 + .30 * smoothstep( .05, .6, mh ), .8 ) * ( 1. - .30 * press ); gRough = clamp( rough, .05, 1. ); gSpec = spec;
   gSun = mix( texture( tSun, muv ).r, 1., outer );
   gAO *= drUnder( P );
+#if TERRAIN_TIER > 2
+  gSun *= gMicro;
+#endif
   gGlint = 0.; if( snow > .3 && dist < 45. ){ vec2 cp = P.xz * 95.; vec2 ci = floor( cp ); vec3 h3 = fract( sin( vec3( dot( ci, vec2( 12.99, 78.23 ) ), dot( ci, vec2( 39.35, 11.13 ) ), dot( ci, vec2( 73.16, 52.24 ) ) ) ) * 43758.55 ); vec3 mn = normalize( vec3( h3.x - .5, .45, h3.y - .5 ) ), hv = normalize( uSunDir + normalize( cameraPosition - P ) ); gGlint = snow * smoothstep( .985, .999, dot( mn, hv ) ) * smoothstep( .45, .1, length( fract( cp ) - .5 ) ) * smoothstep( 30., 8., dist ) * 2.2; }
 }
 `;
@@ -156,12 +186,14 @@ export function patchFragment(src, pars) {
 }
 
 export function terrainMaterial(ctx, tex, U) {
-  const tier = { low: 0, medium: 1 }[ctx.q.name] ?? 2, m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 }); m.name = 'terrain';
+  const pc = ctx.q.pc > 1, tier = pc ? 3 : { low: 0, medium: 1 }[ctx.q.name] ?? 2, m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 }); m.name = 'terrain';
   m.defines = { ...m.defines, TERRAIN_TIER: tier };
   m.onBeforeCompile = s => {
     for (const k in tex) s.uniforms[k] = { value: tex[k] }; Object.assign(s.uniforms, U, { uWet: ctx.uniforms.uWet, uTime: ctx.uniforms.uTime, uSunDir: ctx.uniforms.uSunDir });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + VERT_PARS).replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3( 0., 1., 0. );').replace('#include <begin_vertex>', VERT_MAIN);
-    s.fragmentShader = patchFragment(s.fragmentShader, FRAG_PARS);
+    s.fragmentShader = patchFragment(s.fragmentShader, (pc ? SSR : '') + FRAG_PARS);
+    // wet ruts, puddles and lake ice mirror whatever stood behind them in the last frame
+    if (pc) { ssrUniforms(s); s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', `{ float mir = smoothstep( .34, .12, gRough ); if( mir > .02 ){ vec3 V = normalize( cameraPosition - vP ), N = gN; N.y = max( N.y, .05 ); vec3 R = reflect( -V, N ); R.y = max( R.y, .015 ); vec4 q = drSSR( vP + N * .03, R, .12, 160. ); outgoingLight += ( q.rgb * drFr( dot( V, N ) ) * gAO - reflectedLight.indirectSpecular ) * q.a * mir; } }\n#include <opaque_fragment>`); }
     m.userData.shader = s;
   };
   m.customProgramCacheKey = () => 'deeprut-terrain-' + tier; return m;

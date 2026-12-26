@@ -1,6 +1,6 @@
 // Rivers, lakes, bog pools, oasis and mud-hole puddles. One merged mesh per 256 m tile, built from the 2 m water-level grid.
 // Depth is evaluated per pixel against the same height windows the tyres use, so shorelines follow every rut.
-import * as THREE from 'three';
+import * as THREE from 'three'; import { SSR, ssrUniforms } from './pc-look.js';
 import { N, CELL, HALF } from './terrain-gen.js';
 
 const VERT = /* glsl */`
@@ -43,7 +43,8 @@ export function createWater(ctx, W, tex, U) {
       .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace(/getDirectionalLightInfo\(\s*directionalLight,\s*directLight\s*\);/g, '$& directLight.color *= gSun;')); };
   // no planar reflection: at grazing angles real water mirrors the far bank, not the sky, so low reflections are darkened toward vegetation/rock
   const obc = m.onBeforeCompile; m.onBeforeCompile = s => { obc(s); s.fragmentShader = s.fragmentShader.replace('#include <aomap_fragment>', 'float bank = reflect( normalize( vP - cameraPosition ), gN ).y; reflectedLight.indirectSpecular *= mix( vec3( .20, .21, .17 ), vec3( 1. ), smoothstep( .02, .34, bank ) );'); };
-  m.customProgramCacheKey = () => 'deeprut-water';
+  if (ctx.q.pc > 1) { const o2 = m.onBeforeCompile; m.onBeforeCompile = s => { o2(s); ssrUniforms(s); s.fragmentShader = s.fragmentShader.replace('varying highp vec3 vP; varying vec3 vW; float gSun', SSR + 'varying highp vec3 vP; varying vec3 vW; float gSun').replace('#include <opaque_fragment>', `{ vec3 V = normalize( cameraPosition - vP ), R = reflect( -V, gN ); R.y = max( R.y, .01 ); vec4 q = drSSR( vP, R, .15, 260. ); q.a *= smoothstep( .5, .15, gRough ); float F = drFr( dot( V, gN ) ); outgoingLight += ( q.rgb * F - reflectedLight.indirectSpecular ) * q.a; diffuseColor.a = max( diffuseColor.a, F * q.a ); }\n#include <opaque_fragment>`); }; }
+  m.customProgramCacheKey = () => 'deeprut-water' + (ctx.q.pc || 0);
   for (const t of tiles.values()) { const g = new THREE.BufferGeometry(), n = t.p.length / 3, nm = new Float32Array(n * 3); for (let i = 0; i < n; i++) nm[i * 3 + 1] = 1; g.setAttribute('position', new THREE.Float32BufferAttribute(t.p, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nm, 3)); g.setAttribute('aWater', new THREE.Float32BufferAttribute(t.w, 4)); g.setIndex(t.ix); g.computeBoundingSphere(); const me = new THREE.Mesh(g, m); me.receiveShadow = true; me.matrixAutoUpdate = false; me.renderOrder = 2; group.add(me); }
   return { group, material: m, update() { } };
 }

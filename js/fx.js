@@ -1,7 +1,7 @@
 // Vehicle effects: clods, roost, dust, spray, wake foam, exhaust, steam, sparks, winch line, beam haze and the soft contact shade.
 // Particles are fire-and-forget: the CPU writes a record into a ring buffer when one is born, the vertex shader integrates its whole flight.
 // Draw calls: clods 1, sprites 1, contact shade 1, beam haze 1 (night/fog only), winch line 2 (only while hooked up).
-import * as THREE from 'three';
+import * as THREE from 'three'; import { SSR, PC } from './pc-look.js';
 import { TRUCK, LAYER } from './config.js';
 import { clamp, smooth, mulberry } from './noise.js';
 import { SURF_TINT } from './truck-tint.js';
@@ -63,36 +63,37 @@ export function createFX(ctx, ground, spec = TRUCK) {
   // ---- lit sprites: dust, roost, slurry, spray, foam, smoke, sparks in one premultiplied draw
   const tex = new THREE.Texture(); tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.flipY = false; tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping; let ready = false; assets.image('truck/fx.webp').then(i => { tex.image = i; tex.needsUpdate = true; ready = true; });
   const quad = new THREE.BufferGeometry(); quad.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); quad.setIndex([0, 1, 2, 0, 2, 3]);
-  const puffs = new Pool(quad, mk(/* glsl */`${MOTION} varying vec2 vU; varying vec4 vC; varying vec3 vR,vF,vD; varying vec4 vK; varying float vGd;
+  const puffs = new Pool(quad, mk(/* glsl */`${MOTION} varying vec2 vU; varying vec4 vC; varying vec3 vR,vF,vD; varying vec4 vK; varying float vGd; ${q.pc>1?'varying vec4 vPv; uniform highp mat4 uPVP;':''}
     #include <common>
     #include <fog_pars_vertex>
     void main(){ float t=uT-aP.w; if(t<0.||t>aV.w){ gl_Position=vec4(2.,2.,2.,1.); return; }
       float k=aG.z, ek=exp(-k*t), e=k>.01?(1.-ek)/k:t; vec3 p=aP.xyz+aV.xyz*e; float gt=k>.01?(t-e)/k:.5*t*t; p.y-=aG.y*gt; p.xz+=uWind*aK.w*(t-(1.-exp(-t*1.4))/1.4);
-      float n=t/aV.w, s=aC.w*(1.+aK.y*sqrt(t)); vec2 c=position.xy; vec3 X=vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0]), Y=vec3(viewMatrix[0][1],viewMatrix[1][1],viewMatrix[2][1]);
+      float n=t/aV.w, s=aC.w*(1.+aK.y*sqrt(t))${q.pc>1?'*(aK.x>3.5&&aK.x<4.5?.55:1.)':''}; vec2 c=position.xy; vec3 X=vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0]), Y=vec3(viewMatrix[0][1],viewMatrix[1][1],viewMatrix[2][1]);
       if(aK.x>6.5){ X=vec3(1.,0.,0.); Y=vec3(0.,0.,-1.); }
       vec3 vel=aV.xyz*ek-vec3(0.,aG.y*(k>.01?(1.-ek)/k:t),0.); float a=aG.w*6.2832+(aG.w-.5)*1.1*t; float str=1.;
       if(aK.x>3.5&&aK.x<6.5){ vec2 sv=vec2(dot(vel,X),dot(vel,Y)); float l=length(sv); if(l>.3){ a=atan(sv.y,sv.x)-1.5708; str=1.+min(l*(aK.x>5.5?.22:.05),aK.x>5.5?9.:1.1); } }
       float ca=cos(a),sa=sin(a); vec2 q=c*vec2(1.,str); q=mat2(ca,sa,-sa,ca)*q; vec3 w=p+(X*q.x+Y*q.y)*s; if(aK.x<3.5) w.y=max(w.y,mix(w.y,aG.x+.02*s,.6));   // billows roll along the ground instead of cutting into it
       vR=X*ca+Y*sa; vF=-X*sa+Y*ca; float tile=floor(aK.x+.5); if(tile<.5) tile=floor(aG.w*3.99); if(tile>6.5&&fract(aG.w*13.)<.80) tile=5.; /* foam: mostly torn lace, now and then a ring */ vU=(c*.5+.5)*.96+.02; vU.y=1.-vU.y; vU=(vU+vec2(mod(tile,4.),floor(tile/4.)))*vec2(.25,.5);
       vC=vec4(aC.rgb,aK.z*(tile>6.5?.45:1.)*smoothstep(0.,aK.x<3.5?.10:.02,t)*pow(1.-n,aK.x<3.5?1.6:.7)); float cd=distance(w,cameraPosition); vK=vec4(n,aK.x,aK.x>3.5&&aK.x<4.5?smoothstep(.8,3.2,cd):smoothstep(.25,1.5,cd),aG.w); vD=normalize(w-cameraPosition); vGd=aK.x<3.5||aK.x>6.5?(aK.x>6.5?1.:smoothstep(-.1,.45*s+.05,w.y-aG.x)):smoothstep(-.12,.02,w.y-aG.x);
-      vec4 mvPosition=viewMatrix*vec4(w,1.); gl_Position=projectionMatrix*mvPosition;
+      ${q.pc>1?'vPv=uPVP*vec4(w,1.);':''} vec4 mvPosition=viewMatrix*vec4(w,1.); gl_Position=projectionMatrix*mvPosition;
       #include <fog_vertex>
-    }`, /* glsl */`${LIGHT} uniform sampler2D uTex; varying vec2 vU; varying vec4 vC; varying vec3 vR,vF,vD; varying vec4 vK; varying float vGd;
+    }`, /* glsl */`${LIGHT} uniform sampler2D uTex; varying vec2 vU; varying vec4 vC; varying vec3 vR,vF,vD; varying vec4 vK; varying float vGd; ${q.pc>1?'varying vec4 vPv; '+SSR:''}
     #include <common>
     #include <fog_pars_fragment>
-    void main(){ vec3 tx=texture2D(uTex,vU).xyz; float puff=step(vK.y,3.5), er=vK.x*.42; float foam=step(6.5,vK.y), gloss=1.-step(.2,fract(vK.y)); float d=mix(tx.z,smoothstep(er,er+.60,tx.z*1.12),puff); d=mix(d,smoothstep(vK.x*.75,vK.x*.75+.5,tx.z),foam); float a=d*vC.a*vK.z*vGd; if(a<.004)discard;
+    void main(){ vec3 tx=texture2D(uTex,vU).xyz; float puff=step(vK.y,3.5), er=vK.x*.42; float foam=step(6.5,vK.y), gloss=1.-step(.2,fract(vK.y)); float d=mix(tx.z,smoothstep(er,er+.60,tx.z*1.12),puff); d=mix(d,smoothstep(vK.x*.75,vK.x*.75+.5,tx.z),foam); float a=d*vC.a*vK.z*vGd; ${q.pc>1?'if(uPL.y>.5&&foam<.5){ float z=1./gl_FragCoord.w,bz=drPZ(vPv.xy/vPv.w*.5+.5); a*=puff>.5?smoothstep(.0,.55,bz-vPv.w)*.62:smoothstep(-.05,.06,bz-vPv.w); }':''} if(a<.004)discard;
       vec3 V=-normalize(vD), c;
       if(vK.y>5.5&&vK.y<6.5){ gl_FragColor=vec4(vC.rgb*a,0.); }                                                  // sparks: additive
       else { vec2 n2=(tx.xy-.502)*2.; vec3 N=normalize(vR*n2.x+vF*n2.y+V*sqrt(max(.05,1.-dot(n2,n2)))); float mu=saturate(dot(-V,uSunDir)); float nl=dot(N,uSunDir);
         float back=pow(mu,7.)*1.5+pow(mu,2.)*.25; if(puff<.5) back*=.30; float wrap=mix(saturate(nl),saturate(nl*.55+.45),puff); float thin=1.-.6*d;
         c=vC.rgb*(uSkyColor*(.78+.22*N.y)+uSunColor*RECIPROCAL_PI*(wrap*.85+back*thin));
-        if(puff<.5){ vec3 H=normalize(V+uSunDir); float l=dot(vC.rgb,vec3(.35)); c+=gloss*(uSunColor*pow(saturate(dot(N,H)),40.)*(.02+.20*l)+uSkyColor*(.012+.13*l)); }
+        ${q.pc>1?'if(puff<.5)c=mix(c,vec3(dot(c,vec3(.3,.6,.1))),.72);':''}
+        if(puff<.5){ vec3 H=normalize(V+uSunDir); float l=dot(vC.rgb,vec3(.35)); c+=gloss*(uSunColor*pow(saturate(dot(N,H)),40.)*(.02+.20*l)+${q.pc>1?'vec3(dot(uSkyColor,vec3(.3,.6,.1)))':'uSkyColor'}*(.012+.13*l)); }
         gl_FragColor=vec4(c,a); }
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
       #include <fog_fragment>
       if(!(vK.y>5.5&&vK.y<6.5)) gl_FragColor.rgb*=gl_FragColor.a;
-    }`, { uTex: { value: tex } }, { transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendEquation: THREE.AddEquation }), Math.round(560 * pk) + 40); puffs.mesh.name = 'fx_sprites'; puffs.mesh.renderOrder = 8; root.add(puffs.mesh);
+    }`, { uTex: { value: tex }, ...(q.pc > 1 ? PC : {}) }, { transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendEquation: THREE.AddEquation }), Math.round(560 * pk) + 40); puffs.mesh.name = 'fx_sprites'; puffs.mesh.renderOrder = 8; root.add(puffs.mesh);
 
   // ---- contact shade: ground-hugging grid that multiplies in the ambient occlusion under the truck (sun shadows are the shadow map's job)
   const SX = low ? 8 : 12, SZ = low ? 14 : 22, sg = new THREE.PlaneGeometry(3.4, 6.2, SX, SZ).rotateX(-Math.PI / 2), sPos = sg.attributes.position, sRest = Float32Array.from(sPos.array); sPos.setUsage(THREE.DynamicDrawUsage); const uW = { value: [0, 1, 2, 3, 4, 5].map(() => new THREE.Vector4()) }, uDim = { value: new THREE.Vector2(3.4, 6.2) }, uB2 = { value: new THREE.Vector2(.78, 2.05) }, uH = { value: 0 };

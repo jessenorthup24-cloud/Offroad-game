@@ -1,6 +1,6 @@
 // Truck materials. One weathering model (mud / dust / rain / wear) is shared by every surface through onBeforeCompile patches of
 // MeshStandard/MeshPhysicalMaterial, so sun, shadows, IBL and fog stay stock three.js.
-import * as THREE from 'three';
+import * as THREE from 'three'; import { SSR, ssrUniforms } from './pc-look.js';
 import { NBONE } from './truck-parts.js';
 
 // --- vertex: rigid bones + stretch blending ------------------------------------------------------------------------------------
@@ -188,9 +188,10 @@ export function createTruckMaterials(tex, q, uRain) {
         .replace('#include <normal_fragment_maps>', NORMAL_APPLY).replace('#include <aomap_fragment>', AO);
       if (defs.TK_PAINT && !low) f = f.replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.clearcoat=tkClear; material.clearcoatRoughness=clamp(tkClearR,.0525,1.);');
       if (defs.TK_GLASS) f = f.replace('#include <opaque_fragment>', 'float gF=pow(max(1.-tkNV,0.),4.); float gA=clamp(mix(uTint+.35*gF,1.,tkA),0.,1.); gl_FragColor=vec4(totalDiffuse*gA*mix(.55,1.,tkA)+totalSpecular*(1.-.9*tkA),gA);').replace('#include <premultiplied_alpha_fragment>', '');
+      if (q.pc > 1 && (defs.TK_PAINT || defs.TK_GLASS)) { ssrUniforms(s); f = f.replace('#include <common>', '#include <common>\n' + SSR).replace(AO, AO + `{ vec3 wV=normalize(vViewPosition*mat3(viewMatrix)), wP=cameraPosition-vViewPosition*mat3(viewMatrix), wN=normalize(geometryNormal*mat3(viewMatrix)), R=reflect(-wV,wN); vec4 sr=drSSR(wP+wN*.05,R,.25,140.); float sF=drFr(dot(wV,wN)); ${defs.TK_PAINT ? 'clearcoatSpecularIndirect=mix(clearcoatSpecularIndirect,sr.rgb*sF*tkSO,sr.a*smoothstep(.42,.12,tkClearR));' : 'reflectedLight.indirectSpecular=mix(reflectedLight.indirectSpecular,sr.rgb*sF,sr.a*smoothstep(.4,.1,tkRough));'} }`); }
       s.fragmentShader = f;
     };
-    m.customProgramCacheKey = () => 'truck' + JSON.stringify(m.defines); return m;
+    m.customProgramCacheKey = () => 'truck' + (q.pc || 0) + JSON.stringify(m.defines); return m;
   };
   const depth = defs => { const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }); m.defines = { ...defs }; m.onBeforeCompile = s => { s.uniforms.uBone = U.uBone; s.uniforms.uDent = U.uDent; s.uniforms.uDentN = U.uDentN; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + DEPTH_PARS).replace('#include <begin_vertex>', 'vec3 transformed=position; vec3 tkN=normal; tkSkin(transformed,tkN);'); }; m.customProgramCacheKey = () => 'truckD' + JSON.stringify(defs); return m; };
   const paintC = low ? THREE.MeshStandardMaterial : THREE.MeshPhysicalMaterial;

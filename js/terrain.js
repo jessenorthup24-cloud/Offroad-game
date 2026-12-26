@@ -101,7 +101,7 @@ export async function createTerrain(ctx, onProgress = null) {
   T.maps = mk({ w: N, h: N, layers: 4, internal: 'RGBA8', format: 'RGBA', type: 'UNSIGNED_BYTE', mips: true, wrap: 'MIRRORED_REPEAT' }, t => { for (let i = 0; i < 4; i++) t.put(i < 3 ? W.W[i] : W.AUX, 0, 0, N, N, i); t.mip(); });
   { const nz = noiseTile(); T.noise = mk({ w: 256, h: 256, internal: 'RGBA8', format: 'RGBA', type: 'UNSIGNED_BYTE', mips: true, wrap: 'REPEAT', aniso: 4 }, t => { t.put(nz); t.mip(); }); }
   onProgress?.(.74); const { alb, nrm } = await images; const S = q.texSize; const lay = internal => ({ w: S, h: S, layers: 12, internal, format: 'RGBA', type: 'UNSIGNED_BYTE', mips: true, wrap: 'REPEAT', aniso: q.aniso });
-  T.alb = mk(lay('SRGB8_ALPHA8'), t => { alb.forEach((b, i) => t.put(b, 0, 0, S, S, i)); t.mip(); }); onProgress?.(.8); await 0; T.nrm = mk(lay('RGBA8'), t => { nrm.forEach((b, i) => t.put(b, 0, 0, S, S, i)); t.mip(); }); onProgress?.(.86);
+  T.alb = mk(lay('SRGB8_ALPHA8'), t => { alb.forEach((b, i) => t.put(b, 0, 0, S, S, i)); t.mip(); }); onProgress?.(.8); await 0; T.nrm = mk({ ...lay('RGBA8'), layers: nrm.length }, t => { nrm.forEach((b, i) => t.put(b, 0, 0, S, S, i)); t.mip(); }); onProgress?.(.86);
   const store = new TrackStore(low ? 500 : 1000), win0 = new Window(renderer, .125, false, field, store), win1 = new Window(renderer, .5, true, field, store), sun = new SunShadow(renderer, H);
   if (q.mobile) sun.tol = .99997; sun.start(Uc.uSunDir.value); sun.step(N); win0.follow(0, 0); onProgress?.(.93); win1.follow(0, 0); onProgress?.(.97);
   Uc.uTerrainSun = { value: sun.t.tex };                                        // other materials may multiply their sunlight by this (uv = (xz + 1025) / 2048)
@@ -184,7 +184,7 @@ export async function createTerrain(ctx, onProgress = null) {
   onProgress?.(1); return terrain;
 }
 
-function loadLayers(ctx) { const S = ctx.q.texSize, id = i => String(i).padStart(2, '0'), g = k => Promise.all(Array.from({ length: 12 }, (_, i) => ctx.assets.image(`ground/${id(i)}_${k}.webp`, S))); return Promise.all([g('a'), g('n')]).then(([alb, nrm]) => ({ alb, nrm })); }
+function loadLayers(ctx) { const S = ctx.q.texSize, id = i => String(i).padStart(2, '0'), g = k => Promise.all(Array.from({ length: 12 }, (_, i) => ctx.assets.image(`ground/${id(i)}_${k}.webp`, S)).concat(k === 'n' && ctx.q.pc > 1 ? [ctx.assets.image('ground/stones.webp', S)] : [])); return Promise.all([g('a'), g('n')]).then(([alb, nrm]) => ({ alb, nrm })); }
 
 // Shaded-relief map, north (-Z) up.
 function minimap(W, size) {

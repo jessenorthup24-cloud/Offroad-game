@@ -97,5 +97,7 @@ export const QUALITY = {
   low:   { name:'low',   mobile:true, bloom:true, texSize:512,  dprMax:1.35, shadow:1280, shadowRange:31,  terrainNear:.50, trees:.5, grass:.4,  grassDist:26,  rocks:.6, particles:.5, post:false, aniso:2, viewDist:1500, reflections:false },
   medium:{ name:'medium',mobile:true, bloom:true, texSize:1024, dprMax:1.6, shadow:1536, shadowRange:70,  terrainNear:.33, trees:.7,  grass:.45, grassDist:38,  rocks:.8, particles:.7, post:true,  aniso:4, viewDist:2200, reflections:false },
   high:  { name:'high',  texSize:1024, dprMax:1.6,  shadow:2048, shadowRange:85,  terrainNear:.25, trees:1,   grass:1,   grassDist:60,  rocks:1,  particles:1,  post:true,  aniso:8, viewDist:2600, reflections:true },
-  ultra: { name:'ultra', texSize:1024, dprMax:2.0,  shadow:4096, shadowRange:110, terrainNear:.20, trees:1.4, grass:1.8, grassDist:85,  rocks:1.2,particles:1.4,post:true,  aniso:16,viewDist:3000, reflections:true },
+  ultra: { name:'ultra', pc:2, texSize:1024, dprMax:2.0,  shadow:4096, shadowRange:110, terrainNear:.20, trees:1.4, grass:1.9, grassDist:85,  rocks:1.2,particles:1.4,post:true,  aniso:16,viewDist:3000, reflections:true },
+  // extreme = ultra plus everything a strong desktop card can carry; name stays 'ultra' so every other module treats it as the top tier
+  extreme:{ name:'ultra', pc:3, texSize:1024, dprMax:2.0, shadow:4096, shadowRange:110, terrainNear:.20, trees:1.5, grass:2.8, grassDist:110, rocks:1.35,particles:1.8,post:true, aniso:16,viewDist:3000, reflections:true },
 };
