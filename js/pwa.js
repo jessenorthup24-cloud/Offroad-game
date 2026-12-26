@@ -11,7 +11,7 @@ export const pwa = {
   // before the game loads: if a finished update is waiting, switch to it now, while nothing is running
   async settle(msg) {
     if (!can) return; try {
-      reg = await Promise.race([sw.getRegistration(), wait(1500)]) || null; if (!reg?.waiting) return;
+      reg = await Promise.race([sw.getRegistration(), wait(1500)]) || null; reg?.update().catch(() => { }); if (!reg?.waiting) return;   // look for a fix right away: a build that cannot finish loading must still be able to replace itself
       let n = 0; try { n = +(sessionStorage.getItem('deeprut.upd') || 0); sessionStorage.setItem('deeprut.upd', n + 1); } catch { } if (n > 1) return;    // never loop
       msg('Installing the update'); const swapped = new Promise(r => sw.addEventListener('controllerchange', () => r(true), { once: true })); reg.waiting.postMessage('apply'); if (await Promise.race([swapped, wait(6000)])) { location.reload(); await wait(20000); }
     } catch (e) { console.warn('update', e); }
