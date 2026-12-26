@@ -3,10 +3,9 @@ Read this first in a new session, then DESIGN.md.
 
 ## Where things are
 - Repo `jessenorthup24-cloud/Offroad-game`. Push to `main` = GitHub Actions deploys the PWA to https://jessenorthup24-cloud.github.io/Offroad-game/
-- **Live build: `6004c6c` on `main`.** On Direct3D PCs it falls back to the older ground (hotfix for the "Checking the ground" hang).
-- **Everything below is on branch `wip/loader-and-mx-bike`. NOT live, NOT merged, not fully tested.**
+- `wip/loader-and-mx-bike` was tested and merged into `main` on 25 Dec 2026. The build before it was `6004c6c` (go back to that if the PC load goes wrong again).
 
-## Done on the branch
+## Done in the last round
 1. **PC load hang, cause and fix.** Windows' shader compiler (ANGLE -> HLSL -> FXC) hung on the Extreme ground shader. Measured with the real d3dcompiler: two things together cause it: loops whose length is a constant (it unrolls them), and `gl_FragCoord` maths inside a shader as big as the ground's.
    - js/pc-look.js: loop lengths now come from uniforms (`uPL.z` = 36 ray steps, `uPL.w` = 5 refine steps, `nb` from shadowRadius); pixel position goes through the `DRPX` macro.
    - js/terrain-shader.js: defines its own `DRPX` from vViewPosition (`PIXEL`). Relief march runs once for the strongest layer, and close-up grain (`fineGrain`) once for the winning layer, instead of in the 3-layer loop.
@@ -18,12 +17,18 @@ Read this first in a new session, then DESIGN.md.
    Controls: hold Space / A / the handbrake button (labelled Preload on the bike) to load the suspension, release at the lip to pop; steer in the air = whip; gas/brake = nose up/down. The bike lines up with the landing by itself.
    Bench (`node test/jackrabbit_lab.mjs`): jumps up to 28 m/s land clean (before: fell from 16 m/s up); whoops hold about 15 m/s (before 6 to 13); full-lock corners at 18 and 28 m/s no longer collapse; trees and a 1.6 m bank at 12 m/s still throw him.
 
-## Still to do, in order
-1. Run `python3 tools/shader_time/guard.py` (fakes an RTX on Direct3D; paths point at /home/claude/offroad-game). It was started but no result had been seen. Check for page errors and that the ground reports `full`.
-2. Look at the Extreme ground in every biome against `6004c6c`: the relief and gravel code was restructured and has not been looked at since.
-3. Look at the bike in game: wheel against fender at full compression (travel grew), rider crouch on preload, Preload button label, hint toast, camera in big air.
-4. Run `tools/flow_test.py`, `tools/physics_test.mjs`, `tools/pwa_test.py` (build a site first with `tools/build_site.mjs`), and compare the tablet (`low`) pictures.
-5. Merge to `main`, confirm the deploy, then have Jesse check: does the PC load, how does the bike feel, is the chime gone. PC graphics card is still unknown (Settings, Graphics report shows it).
+5. **Found while testing, fixed before the merge**
+   - js/postfx-pc.js: `post.target` threw (`rtM is not defined`), so on Ultra and Extreme the loader prepared 4 shaders instead of 48 and the rest compiled in one go at the first picture. The error was caught and only showed as a console warning; guard.py now prints warnings too.
+   - js/camera.js: the camera falls with the vehicle on big drops (the bike used to slide out of the bottom of the picture).
+   - js/driver.js: the rider crouches on preload (he sat up before). js/main.js: the preload hint also shows when the game starts on the bike.
+   - tools/pwa_test.py: waits for every file to come back before the update step (was a race in the test).
+
+## Tested
+guard.py: all three cases pass, ground `full` on Extreme. Extreme ground against `6004c6c` in all five biomes: same look, fewer stones poking through snow. Tablet (`low`) pictures: no visible difference. physics_test 53/53, flow_test and pwa_test all pass. Wheel clears the fenders at .21 m of squash.
+Not tested: a real Windows PC with a graphics card, a real tablet, and nobody has listened to the taiga.
+
+## Still to do
+Have Jesse check: does the PC load, how does the bike feel, is the chime gone. PC graphics card is still unknown (Settings, Graphics report shows it).
 
 ## Windows shader timing rig
 `tools/shader_time/`: dump.py writes every GLSL program to JSON (writes to /tmp/el), time.html compiles and times them, run.sh runs that in wine + win32 Electron 33 (needs downloading again into /tmp/el/app, `electron/` holds the small app). Must run with `env -i` and Xvfb :9; serve /tmp/el on port 8123. Kill leftover electron.exe between runs or timings are garbage.

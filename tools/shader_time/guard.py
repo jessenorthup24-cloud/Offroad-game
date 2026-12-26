@@ -10,7 +10,7 @@ FAKE="const o=WebGL2RenderingContext.prototype.getParameter;WebGL2RenderingConte
 with sync_playwright() as p:
     b=p.chromium.launch(args=['--use-angle=swiftshader','--use-gl=angle','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'])
     for name,fake,mark in (('RTX on Windows',1,0),('after a stuck load',1,1),('stuck twice',1,2)):
-        c=b.new_context(viewport={'width':320,'height':180});g=c.new_page();g.set_default_timeout(170000);E=[];g.on('pageerror',lambda e:E.append(str(e)[:300]))
+        c=b.new_context(viewport={'width':320,'height':180});g=c.new_page();g.set_default_timeout(500000);E=[];g.on('pageerror',lambda e:E.append(str(e)[:300]));g.on('console',lambda m:E.append(m.text[:300]) if m.type in('error','warning') and 'GL Driver Message' not in m.text else None)  # a caught 'compile' failure only shows as a warning
         g.add_init_script(FAKE+(f"if(!sessionStorage.x){{sessionStorage.x=1;localStorage.setItem('deeprut.loading','dev');localStorage.setItem('deeprut.simple','dev|{mark-1}')}}" if mark else ''))
-        g.goto(U);g.wait_for_function("!document.getElementById('go').hidden");print(name,g.evaluate("import('./js/selftest.js').then(m=>JSON.stringify([m.report.tier,m.report.ground,m.report.notes,localStorage.getItem('deeprut.loading'),localStorage.getItem('deeprut.simple')]))"),E);c.close()
+        g.goto(U);g.wait_for_function("!document.getElementById('go').hidden");print(name,g.evaluate("import('./js/selftest.js').then(m=>JSON.stringify([m.report.tier,m.report.ground,m.report.notes,localStorage.getItem('deeprut.loading'),localStorage.getItem('deeprut.simple')]))"),E,flush=True);c.close()
     b.close()

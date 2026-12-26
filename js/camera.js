@@ -23,8 +23,8 @@ export class CameraRig{
     let want=head; if(sp>2.5&&s.vel.x*f.x+s.vel.z*f.z>0){ const vh=Math.atan2(-s.vel.x,-s.vel.z); let d=vh-head; d=Math.atan2(Math.sin(d),Math.cos(d)); want=head+clamp(d,-.6,.6)*.45; }
     let d=want-this.yaw; d=Math.atan2(Math.sin(d),Math.cos(d)); if(!this.photo)this.yaw+=d*(1-Math.exp(-dt*lerp(1.7,3.4,clamp(sp/14,0,1))));
     this.op=clamp(this.op,-.42,1.1); const D=(this.photo?6.5:M.d||7.6)*this.zoom+clamp(sp*.045,0,1.2), pit=clamp((M.p||.26)+this.op,-.12,1.45), y=this.yaw+this.oy;
-    // follow point lags vertically: soaks up suspension chatter so the truck is seen moving, not the world
-    const e=1-Math.exp(-dt*14), ev=1-Math.exp(-dt*5.5); this.p.x+=(s.pos.x-this.p.x)*Math.min(1,e*1.6); this.p.z+=(s.pos.z-this.p.z)*Math.min(1,e*1.6); this.p.y+=(s.pos.y-this.p.y)*ev; if(this.p.distanceTo(s.pos)>2.5)this.p.lerp(s.pos,.35);
+    // follow point lags vertically: soaks up suspension chatter so the truck is seen moving, not the world. A long rise or fall (a jump) tightens it, or he drops out of the picture
+    const e=1-Math.exp(-dt*14), ev=1-Math.exp(-dt*(5.5+2*Math.max(0,Math.abs(s.vel.y)-2))); this.p.x+=(s.pos.x-this.p.x)*Math.min(1,e*1.6); this.p.z+=(s.pos.z-this.p.z)*Math.min(1,e*1.6); this.p.y+=(s.pos.y-this.p.y)*ev; if(this.p.distanceTo(s.pos)>2.5)this.p.lerp(s.pos,.35);
     const tx=this.p.x,ty=this.p.y+(M.h||1.5)*.55+.35,tz=this.p.z, cx=Math.sin(y)*Math.cos(pit),cy=Math.sin(pit),cz=Math.cos(y)*Math.cos(pit); let dd=D; for(let i=1;i<=5;i++){ const q=D*i/5,h=this.g.terrain.heightAt(tx+cx*q,tz+cz*q)+.55; if(ty+cy*q<h){ const lift=(h-ty)/q; if(lift>.95){ dd=Math.max(2.8,q*.8); break; } } }
     this.dist+=(dd-this.dist)*(1-Math.exp(-dt*(dd<this.dist?9:2.4))); const C=this.c.position.set(tx+cx*this.dist,ty+cy*this.dist,tz+cz*this.dist); const gh=this.g.terrain.heightAt(C.x,C.z)+.6; if(C.y<gh)C.y=gh; if(sh){ C.x+=Math.sin(this.n)*sh*.14; C.y+=Math.sin(this.n*1.37)*sh*.17; }
     this.c.up.copy(UP); this.look.set(tx-Math.sin(y)*3,this.p.y+(this.look0||.95),tz-Math.cos(y)*3); this.c.lookAt(this.look); this.c.near=.15; this._fov(52+clamp(sp*.32,0,8),dt); }

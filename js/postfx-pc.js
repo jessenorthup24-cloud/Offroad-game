@@ -59,7 +59,7 @@ export function createPost(ctx){ const { renderer,q,uniforms:U }=ctx, gl=rendere
   const S3=new THREE.Vector3(),fw=new THREE.Vector3(),sz=new THREE.Vector2(); let sun=null;
   const post={ flash:0,damage:0,drops:0,grade:u.uGrade.value,lift:u.uLift.value,bloom:u.uBloom,sat:u.uSat,con:u.uCon,shafts:1,ao:1,k:.5,T1:1.2,air:1, u,
     get samples(){ return samples; },set samples(n){ if(n!==samples){ samples=n; const w=W,h=H; W=0; post.setSize(w,h,1); } },
-    get target(){ return rtM; },get level(){ return level; },set level(n){ level=n; PC.uPL.value.x=n; if(sun)sun.shadow.radius=n>1.5?1.15:.8; },
+    get target(){ return main[cur]||null; },get level(){ return level; },set level(n){ level=n; PC.uPL.value.x=n; if(sun)sun.shadow.radius=n>1.5?1.15:.8; },
     setSize(w,h,dpr=1){ const ww=Math.max(2,Math.round(w*dpr)),hh=Math.max(2,Math.round(h*dpr)); if(ww===W&&hh===H)return; W=ww;H=hh; free(); have=false; PC.uPL.value.y=0; PC.tPrev.value=PC.tPrevZ.value=null;
       main=[0,1].map(()=>{ const r=new THREE.WebGLRenderTarget(W,H,{samples,depthBuffer:true,type:THREE.HalfFloatType,resolveDepthBuffer:true,resolveStencilBuffer:false}); pack(r.texture); r.depthTexture=new THREE.DepthTexture(W,H,THREE.UnsignedIntType); return r; });
       gi=[0,1].map(()=>new THREE.WebGLRenderTarget(W>>1,H>>1,{depthBuffer:false,type:THREE.HalfFloatType,format:THREE.RGBAFormat,generateMipmaps:false,minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter})); let a=W>>1,b=H>>1; for(let i=0;i<LV;i++){ mip.push(rt(Math.max(2,a),Math.max(2,b))); a>>=1;b>>=1; } const e=mip[1]; rA=rt(e.width,e.height); rB=rt(e.width,e.height);
