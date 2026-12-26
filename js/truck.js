@@ -2,7 +2,7 @@
 // The whole opaque truck is one mesh with rigid bones, plus clearcoat panels, glass, lamps, printed dials, instanced tyres and wheels.
 import * as THREE from 'three';
 import { TRUCK, SURFACE } from './config.js';
-import { createDriver } from './driver.js'; import { clamp, smooth } from './noise.js';
+import { createDriver } from './driver.js'; import { createHula, SPOT } from './hula.js'; import { clamp, smooth } from './noise.js';
 import { BONE as B, M } from './truck-parts.js';
 import { buildAll, buildShadow, exposureFor, wheelExposure, BULLDOG } from './truck-build.js';
 import { createTruckMaterials, dashAtlas, beamCookie } from './truck-mat.js';
@@ -80,7 +80,7 @@ export async function createTruck(ctx, spec = TRUCK, design = BULLDOG, aoData = 
   const FL = (design.flaps || BULLDOG.flaps).map(p => new V3(0, p[0], p[1])), flap = FL.map(() => ({ a: 0, v: 0 })), ant = { x: 0, z: 0, vx: 0, vz: 0 }, pv = new V3(), acc = new V3(), lv = new V3(); let wip = 0, wipOn = false, rpmN = 750, spdN = 0, first = true;
 
   const IND = spec.ind || [], pw = ONE ? [0, 1].map(() => ({ hub: new V3() })) : null, pairOf = (W, i) => { const p = pw[i], A = W[i * 2], C = W[i * 2 + 1], L = A.load >= C.load ? A : C; p.hub.addVectors(A.hub, C.hub).multiplyScalar(.5); p.contact = A.contact || C.contact; p.cx = L.cx; p.cy = L.cy; p.cz = L.cz; p.spin = A.spin; p.squash = Math.max(A.squash, C.squash); p.steer = (A.steer + C.steer) * .5; return p; };
-  const t = { group, stats, spec, design, uniforms: U, meshes: { mPaint, mOpaque, mTyre, mWheel, mGlass, mLamp, mDash }, beams, cargo: null, cockpit: false };
+  const hulaAt = new THREE.Vector3(), t = { group, stats, spec, design, uniforms: U, meshes: { mPaint, mOpaque, mTyre, mWheel, mGlass, mLamp, mDash }, beams, cargo: null, cockpit: false };
   // --- weathering state -----------------------------------------------------------------------------------------------------------
   t.dirt = { body: .10, dust: .22, wet: 0, scratch: .25, tyre: Array(NW).fill(.12), tyreWet: Array(NW).fill(0), col: U.uMudCol.value, dustCol: U.uDustCol.value };
   t.wash = amount => { const d = t.dirt; d.body = Math.max(0, d.body - amount); d.dust = Math.max(0, d.dust - amount * 1.4); for (let i = 0; i < NW; i++) d.tyre[i] = Math.max(0, d.tyre[i] - amount); };
@@ -161,6 +161,7 @@ export async function createTruck(ctx, spec = TRUCK, design = BULLDOG, aoData = 
     wipOn = uniforms.uWet.value > .18; if (wipOn || wip > .02) { wip += dt * 4.2; if (wip > Math.PI * 2) wip = wipOn ? wip - Math.PI * 2 : 0; } const wa = .5 - .5 * Math.cos(wip); about(bone[B.WIPL], WPL, dq.setFromAxisAngle(WPa, wa * (WD.sweep || 1.92))); about(bone[B.WIPR], WPR, dq);
     if (s.winch.active) bone[B.HOOK].copy(HID); else bone[B.HOOK].identity(); if (t.cargo) bone[B.TOOLBOX].copy(HID); else bone[B.TOOLBOX].identity();
     if (rig) rig(dt, s, W); lamps(dt, s); t.driver?.update(dt, s, t.cockpit);
+    if (t.hula) { const m = t.hula.mesh; m.visible = t.cockpit || m.getWorldPosition(hulaAt).distanceTo(ctx.camera.position) < (low ? 4 : 11); if (m.visible) t.hula.update(dt, s, m.rotation.y, t.groove || 0); }
   };
   // a design may pose its own moving parts (forks, swing arm, A-arms, trailing arms ...) on top of the standard ones: design.rig(api) returns update(dt, state, wheels)
   const aimM = new M4(), aimQ = new Q(), ax_ = new V3(), ay_ = new V3(), az_ = new V3(), bx_ = new V3(), by_ = new V3(), bz_ = new V3(), mA_ = new M4(), mB_ = new M4();
@@ -176,6 +177,7 @@ export async function createTruck(ctx, spec = TRUCK, design = BULLDOG, aoData = 
     mDash.material.emissiveIntensity = on ? .55 : .05;
   }
   if (design.driver) try { t.driver = await createDriver(design, q, ctx.prop); group.add(t.driver.mesh); stats.driver = t.driver.mesh.geometry.index.count / 3; } catch (e) { console.warn('driver', e); }
+  if (SPOT[id] && !ctx.prop) try { t.hula = await createHula(q, ctx.prop); const p = SPOT[id], m = t.hula.mesh; m.position.set(p[0], p[1], p[2]); m.rotation.y = -p[3]; m.scale.setScalar(p[4]); group.add(m); } catch (e) { console.warn('hula', e); }
   const rest = (await import('./mock.js')).mockVehicleState; t.setUpgrades({}); { const m = rest(spec); m.wheels.forEach((w, i) => w.hub.set((i & 1 ? .5 : -.5) * spec.track, spec.restHubY, AZ[i >> 1])); t.update(0, m, null); }
   // frees the geometry and textures of a vehicle that is being swapped out. Materials go last so the replacement can reuse their compiled programs.
   t.dispose = () => { scene.remove(group); const M_ = new Set(); group.traverse(o => { o.geometry?.dispose(); if (o.material) M_.add(o.material); if (o.customDepthMaterial) M_.add(o.customDepthMaterial); if (o.isInstancedMesh) o.dispose(); }); for (const m of M_) m.dispose(); for (const x of [grime, mudn, tyre, atlas, beams[0]?.map]) x?.dispose(); };

@@ -49,3 +49,8 @@ Exactly one shadow-casting DirectionalLight, owned by environment.js, following 
 - `js/postfx-pc.js`: replaces postfx.js. Half-size pass packs ambient occlusion, sun contact shadow, lit air and distance in one target; 4x4 noise + 4x4 blur. `post.level` 0..3 turns effects down at run time without recompiling.
 - Ground (`TERRAIN_TIER 3`): relief mapping with self-shadow, finer second scan, pressed-in gravel (`assets/ground/stones.webp`, layer 12 of the normal array, made by tools/bake_stones.py). Keep fragment samplers at 16 or fewer (15 in use).
 - `App._tunePC` picks the level and render size at load, `_scalePC` lowers them if the frame rate drops. Phones and tablets load none of this.
+
+## Dashboard hula dancer (`js/hula.js`, `tools/hula`)
+- One mesh, one draw, drawn only in the cockpit view or close to the truck. `SPOT[vehicleId] = [x, y, z, turn, size]` is where her base stands; a vehicle without an entry has none (dirt bike and quad have no dashboard).
+- Everything from the waist up is one rigid piece on a spring (`aK.y`), legs and base are fixed, the skirt trails a little (`aK.w`).
+- Rebuild: `python3 tools/hula/build.py; python3 tools/hula/build.py lo; node tools/hula/pack.mjs`. Look at her in `test/hula.html`.
